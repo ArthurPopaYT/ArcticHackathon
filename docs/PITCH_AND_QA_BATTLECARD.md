@@ -1,4 +1,7 @@
-# Verifyr — Pitch & Q&A Battlecard (for Amir)
+# Verifyr — Pitch & Q&A Battlecard (for Amir) · v1 (superseded)
+
+> ⚠️ **Superseded by `docs/FINAL_PITCH_DECK.md`** (live-app numbers: ~$0.19 COGS / ~84% margin, Mitchell / Veera / Alex presets).
+> Keep this file only for the extra Q&A answers below; where numbers differ, the final deck wins.
 
 > **1:30 live pitch · 5 slides · ~18 s per slide.** Numbers below are the only ones to say on stage.
 > Demo people: **Linus Torvalds** (real, public facts only) · **Maria Virtanen (fictional)** · **Alex Larper (fictional)** — always say "fictional".

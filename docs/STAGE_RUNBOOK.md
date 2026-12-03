@@ -31,9 +31,11 @@ Creem Test Mode card: `4242 4242 4242 4242`, any future expiry, any CVC (confirm
 | **0:50–1:05** | Click **Get Full Dossier — $4.99** → Creem checkout → test card → pay. Wait for "Confirming Creem payment webhook…". | "One Creem checkout. The webhook fires and unlocks the full dossier." |
 | **1:05–1:18** | Scroll to the CS50 claim, the JunctionX claim and the **Tier 2 · Self / Paid Authority** badge. | "'Harvard graduate' is CS50x, a free online course. QuickDeploy isn't on the official winners page. The award is a paid press release." |
 | **1:18–1:25** | Scroll to **Interview Questions**, then click **Print / Save PDF**. | "Claude writes the questions to ask next. A human decides; we never score people." |
-| **1:25–1:30** | Look at the judges. | "Free teaser, $4.99 a dossier, $29 a month for recruiters and VCs, about 25 cents to make. Verifyr checks claims, not people." |
+| **1:25–1:30** | Look at the judges. | "Free teaser, $4.99 a dossier, $29 a month for recruiters and VCs, about 19 cents to make. Verifyr checks claims, not people." |
 
-**Only if Arthur has wired the B2B suite into the UI** (check at pre-flight), add one sentence at 1:18: "Pro users also get a signed human-oversight audit certificate, a PII-redacted share copy and a fair right-to-respond email." Otherwise mention it only in Q&A.
+**Optional, if ahead of time at 1:18:** open **B2B & Compliance Toolkit** (bottom of the full dossier) to show the audit-certificate hash. Say: "Every dossier ships with an audit certificate built for human oversight under EU AI Act Article 14." If it's slow, skip it and mention it in Q&A.
+
+Numbers on stage must match `docs/FINAL_PITCH_DECK.md` (≈ $0.19 COGS, ≈ 84% margin).
 
 ## Fallback plan (decide in 3 seconds, never apologise twice)
 
