@@ -169,7 +169,7 @@ export default function HomePage() {
     <div className="max-w-5xl mx-auto px-5 py-10 space-y-8">
       {/* Setup banner */}
       {!bannerDismissed && missingCapabilities.length > 0 && (
-        <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 px-4 py-3 flex items-start justify-between gap-3">
+        <div className="rounded-xl border border-amber-800/40 bg-amber-950/20 px-4 py-3 flex items-start justify-between gap-3">
           <div className="space-y-0.5">
             <p className="text-xs font-medium text-amber-400">
               Setup incomplete
@@ -221,7 +221,7 @@ export default function HomePage() {
       </section>
 
       {/* Scan Form */}
-      <div className="rounded-lg border border-zinc-800 bg-[#111113] p-5">
+      <div className="rounded-2xl border border-zinc-800 bg-[#111113] p-5 sm:p-6">
         <ScanForm onSubmit={handleScan} isScanning={isScanning} />
       </div>
 
@@ -230,7 +230,7 @@ export default function HomePage() {
 
       {/* Error state */}
       {scanError && (
-        <div className="rounded-lg border border-rose-800/40 bg-rose-950/20 px-4 py-3">
+        <div className="rounded-xl border border-rose-800/40 bg-rose-950/20 px-4 py-3">
           <p className="text-xs text-rose-400">{scanError}</p>
         </div>
       )}

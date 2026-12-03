@@ -55,13 +55,13 @@ export default function MethodologyPanel() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="rounded-lg border border-zinc-800 bg-[#111113] divide-y divide-zinc-800/70">
+    <div className="rounded-2xl border border-zinc-800 bg-[#111113] divide-y divide-zinc-800/70">
       <button
         type="button"
         aria-expanded={open}
         aria-controls="methodology-panel-body"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+        className="w-full flex items-center justify-between gap-3 px-5 sm:px-6 py-4 text-left rounded-2xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
       >
         <span className="text-sm font-medium text-zinc-200">
           How scoring works
@@ -80,7 +80,7 @@ export default function MethodologyPanel() {
           className="divide-y divide-zinc-800/70"
         >
           {rows.map((row) => (
-            <div key={row.title} className="px-5 py-4 space-y-1">
+            <div key={row.title} className="px-5 sm:px-6 py-4 space-y-1">
               <p className="text-sm font-medium text-zinc-200">{row.title}</p>
               <p className="text-xs text-[#A1A1AA] leading-relaxed">
                 {row.body}

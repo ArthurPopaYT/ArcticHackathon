@@ -16,9 +16,9 @@ interface ScanFormProps {
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400";
 
-const inputClass = `w-full bg-[#111113] border border-zinc-700 rounded-md px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 ${focusRing} transition-colors`;
+const inputClass = `w-full bg-[#111113] border border-zinc-700 rounded-[10px] px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 ${focusRing} transition-colors`;
 
-const presetBase = `inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs transition-colors min-w-0 ${focusRing}`;
+const presetBase = `inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs transition-colors min-w-0 ${focusRing}`;
 const presetIdle =
   "border-zinc-800 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100";
 const presetActive = "border-zinc-400 bg-zinc-800/60 text-zinc-100";
@@ -366,11 +366,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
             }}
             onBlur={() => setShowUrlErrors(true)}
             aria-invalid={showLinkedinError}
-            aria-describedby={
-              showLinkedinError
-                ? "scan-linkedin-url-error scan-linkedin-url-help"
-                : "scan-linkedin-url-help"
-            }
+            aria-describedby={showLinkedinError ? "scan-linkedin-url-error" : undefined}
             placeholder="https://linkedin.com/in/slug"
             className={`${inputClass} ${showLinkedinError ? "border-rose-700" : ""}`}
           />
@@ -379,10 +375,6 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
               {LINKEDIN_URL_ERROR}
             </p>
           )}
-          <p id="scan-linkedin-url-help" className="text-[11px] text-zinc-600 leading-snug">
-            Self-reported identity anchor only (never scraped). Upload the
-            LinkedIn PDF export below for full extraction.
-          </p>
         </div>
       </div>
 
@@ -487,7 +479,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
         {/* Fixed min-height + fixed-width trigger: zero layout shift while extracting */}
         <div className="flex items-center gap-3 flex-wrap min-h-[30px]">
           <label
-            className={`inline-flex justify-center min-w-[6.5rem] px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 transition-colors focus-within:ring-1 focus-within:ring-zinc-400 ${
+            className={`inline-flex justify-center min-w-[6.5rem] px-3.5 py-2 text-xs rounded-[10px] bg-zinc-900 text-zinc-300 border border-zinc-700 transition-colors focus-within:ring-1 focus-within:ring-zinc-400 ${
               isBusy
                 ? "opacity-50 cursor-not-allowed"
                 : "cursor-pointer hover:bg-zinc-800"
@@ -540,7 +532,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
         disabled={isBusy}
         aria-busy={isBusy}
         aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}
-        className={`w-full inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-md bg-zinc-100 text-zinc-950 font-medium text-sm hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111113]`}
+        className={`w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-[10px] bg-zinc-100 text-zinc-950 font-medium text-sm hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111113]`}
       >
         <span>{isScanning ? "Scanning…" : "Run Proof-of-Work Scan"}</span>
         <kbd
