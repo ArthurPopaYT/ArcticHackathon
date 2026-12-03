@@ -8,6 +8,7 @@ import ForensicMissionControl from "@/components/ForensicMissionControl";
 import TeaserSummary from "@/components/TeaserSummary";
 import FullDossier from "@/components/FullDossier";
 import MethodologyPanel from "@/components/MethodologyPanel";
+import HowItWorksTimeline, { type HowItWorksStep } from "@/components/HowItWorksTimeline";
 import type {
   ScanInput,
   StreamEvent,
@@ -23,7 +24,7 @@ interface ConfigStatus {
 
 type AnyReport = TeaserReport | ScanReport;
 
-const HOW_IT_WORKS_STEPS: { title: string; body: string }[] = [
+const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
   {
     title: "Extract claims",
     body: "Splits a bio or LinkedIn PDF into single checkable claims with their dates.",
@@ -291,29 +292,9 @@ export default function HomePage() {
       <section
         id="how-it-works"
         aria-labelledby="how-it-works-title"
-        className="pt-4 border-t border-zinc-800/80 space-y-4 scroll-mt-20"
+        className="pt-10 border-t border-zinc-800/80 scroll-mt-20"
       >
-        <h2
-          id="how-it-works-title"
-          className="text-sm font-semibold tracking-tight text-zinc-100"
-        >
-          How {BRAND.name} works
-        </h2>
-        <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
-          {HOW_IT_WORKS_STEPS.map((step, i) => (
-            <li key={step.title} className="space-y-1.5">
-              <p className="text-xs font-medium text-zinc-200">
-                <span className="mr-2 font-mono tabular-nums text-zinc-500">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                {step.title}
-              </p>
-              <p className="text-xs leading-relaxed text-zinc-400">
-                {step.body}
-              </p>
-            </li>
-          ))}
-        </ol>
+        <HowItWorksTimeline brandName={BRAND.name} steps={HOW_IT_WORKS_STEPS} />
       </section>
     </div>
   );
