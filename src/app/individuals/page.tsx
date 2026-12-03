@@ -1,7 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import HomePage from "@/app/page";
-
+// /individuals was a second copy of the scanner on "/". Keep old links working.
 export default function IndividualsPage() {
-  return <HomePage />;
+  redirect("/");
 }
