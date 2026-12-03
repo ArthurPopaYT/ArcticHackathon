@@ -157,4 +157,5 @@ export interface TeaserReport {
   paidAuthorityDetected: boolean;
   streamLog: StreamEvent[];
   error?: string;
+  sealedReport?: string;
 }

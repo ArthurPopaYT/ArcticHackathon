@@ -88,6 +88,9 @@ export interface TimeMachineRecord {
   enabled?: boolean;
   reason?: string;
   results: SearchResultItem[];
+  verdict?: "CONSISTENT" | "BACKDATED_OR_MISSING" | "RETROACTIVELY_REWRITTEN" | "UNAVAILABLE";
+  auditSummary?: string;
+  snapshots?: Array<{ asOfIso: string; foundInIndex: boolean; title?: string; url?: string; error?: string }>;
 }
 
 export interface DossierOutput {
@@ -262,6 +265,9 @@ export async function evaluateEvidenceAndBuildDossier(params: {
         ok: t.ok,
         enabled: t.enabled,
         reason: t.reason,
+        verdict: t.verdict,
+        auditSummary: t.auditSummary,
+        snapshots: t.snapshots,
         resultCount: t.results.length,
         topResults: t.results.slice(0, 3).map((r) => ({ url: r.url, title: r.title, snippet: r.snippet.slice(0, 200) })),
       })),
@@ -284,6 +290,10 @@ MANDATORY RULES:
 6. INTERVIEW QUESTIONS: Generate exactly 3 sharp, claim-specific questions for EVERY claim classified as PRIVATE_UNVERIFIABLE or CONTRADICTED. Each question must have targetType (TECHNICAL_PROBE, REFERENCE_CHECK, or CONTRADICTION_PROBE), question, and whatToListenFor.
 7. IDENTITY WARNINGS: Emit identityWarnings for TWO_ACTIVE_LIVES, ONE_WAY_LINK, ACCOUNT_AGE_MISMATCH, DEGREE_INFLATION, PAID_AUTHORITY_ONLY when evidence triggers them. Severity: HIGH or MEDIUM.
 8. SUMMARY: Compute counts accurately from the resulting arrays.
+9. TIME MACHINE VERDICTS: Each timeMachineResult may include a verdict, auditSummary, and snapshots from a multi-point audit.
+   - verdict === "UNAVAILABLE": Never penalize the claim. Set timeMachineDiff to null, or if setting it, note neutrally that timeline data was unavailable; mismatch must be false.
+   - verdict === "RETROACTIVELY_REWRITTEN" or "BACKDATED_OR_MISSING": Populate claim.timeMachineDiff with checkedAsOf (asOfIso of the earliest probe snapshot), foundInIndex (true if any snapshot foundInIndex is true), mismatch: true, and summary taken verbatim from auditSummary.
+   - verdict === "CONSISTENT": Set timeMachineDiff to null (timeline confirms the claim; no note needed).
 
 Return JSON matching exactly:
 {

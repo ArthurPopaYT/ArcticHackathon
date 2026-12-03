@@ -107,6 +107,12 @@ export function updateReport(
   return updated;
 }
 
+export function putReport(report: ScanReport): ScanReport {
+  getCache().set(report.id, report);
+  persistToDisk();
+  return report;
+}
+
 export function unlockReport(
   reportId: string,
   plan: "ONE_TIME" | "PRO",

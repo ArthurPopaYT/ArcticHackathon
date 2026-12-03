@@ -94,7 +94,16 @@ export default function HomePage() {
               JSON.parse(dataStr) as StreamEvent,
             ]);
           } else if (eventName === "complete") {
-            setReport(JSON.parse(dataStr) as AnyReport);
+            const r = JSON.parse(dataStr) as AnyReport;
+            if (!r.unlocked && (r as TeaserReport).sealedReport) {
+              try {
+                sessionStorage.setItem(
+                  `verifyr_sealed_${r.id}`,
+                  (r as TeaserReport).sealedReport!
+                );
+              } catch {}
+            }
+            setReport(r);
           } else if (eventName === "error") {
             setScanError(
               (JSON.parse(dataStr) as { message?: string }).message ??

@@ -32,10 +32,28 @@ function ReportView() {
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   async function fetchReport(signal?: AbortSignal): Promise<AnyReport> {
-    const qs = checkoutId
-      ? `?checkout_id=${encodeURIComponent(checkoutId)}`
-      : "";
-    const res = await fetch(`/api/report/${id}${qs}`, { signal });
+    let sealedReport: string | null = null;
+    try {
+      sealedReport = sessionStorage.getItem(`verifyr_sealed_${id}`);
+    } catch {}
+
+    const queryParams = Object.fromEntries(searchParams.entries());
+
+    let res: Response;
+    if (sealedReport) {
+      res = await fetch(`/api/report/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sealedReport, checkoutId, queryParams }),
+        signal,
+      });
+    } else {
+      const qs = checkoutId
+        ? `?checkout_id=${encodeURIComponent(checkoutId)}`
+        : "";
+      res = await fetch(`/api/report/${id}${qs}`, { signal });
+    }
+
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(

@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
       try {
         await runVerificationPipeline(reportId, input, (evt) => sendEvent("log", evt));
         const finalReport = getReport(reportId)!;
-        sendEvent("complete", serializeReportForClient(finalReport));
+        sendEvent("complete", await serializeReportForClient(finalReport));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         try {

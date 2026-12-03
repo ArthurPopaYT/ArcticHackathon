@@ -5,8 +5,9 @@ import type {
   AtomicClaim,
   ScanInput,
 } from "@/types/dossier";
+import { sealReport } from "./token";
 
-export function toTeaserReport(report: ScanReport): TeaserReport {
+export async function toTeaserReport(report: ScanReport): Promise<TeaserReport> {
   const claimPreviews: TeaserClaimPreview[] = report.claims.map(
     (claim: AtomicClaim) => ({
       id: claim.id,
@@ -26,6 +27,8 @@ export function toTeaserReport(report: ScanReport): TeaserReport {
     ScanInput,
     "name" | "anchorUrl" | "handle" | "companyOrOrg"
   > = { name, anchorUrl, handle, companyOrOrg };
+
+  const sealedReportToken = await sealReport(report);
 
   return {
     id: report.id,
@@ -47,12 +50,13 @@ export function toTeaserReport(report: ScanReport): TeaserReport {
     paidAuthorityDetected: report.paidAuthorityDetected,
     streamLog: report.streamLog,
     error: report.error,
+    sealedReport: sealedReportToken,
   };
 }
 
-export function serializeReportForClient(
+export async function serializeReportForClient(
   report: ScanReport
-): ScanReport | TeaserReport {
+): Promise<ScanReport | TeaserReport> {
   if (report.unlocked === true) {
     return report;
   }

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Checkout } from "@creem_io/nextjs";
-import { getReport } from "@/lib/store";
 
 export const runtime = "nodejs";
 
@@ -12,8 +11,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "reportId is required" }, { status: 400 });
   }
 
-  if (!getReport(reportId)) {
-    return NextResponse.json({ error: "Report not found" }, { status: 404 });
+  if (!/^[a-zA-Z0-9_-]{6,64}$/.test(reportId)) {
+    return NextResponse.json({ error: "Invalid reportId" }, { status: 400 });
   }
 
   const apiKey = process.env.CREEM_API_KEY;
