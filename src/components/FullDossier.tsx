@@ -116,8 +116,24 @@ function SkippedSourcesList({
   skippedSources: SkippedSource[];
   unrelatedResultsFiltered?: number;
 }) {
+  // Common names produce dozens of namesake skips: show a few, the rest on
+  // demand. Print/PDF always lists every row (audit trail).
+  const PREVIEW = 5;
+  const [showAll, setShowAll] = useState(false);
+  const namesakeCount = skippedSources.filter((s) => s.reason === "AMBIGUOUS_NAMESAKE").length;
+  const gatedCount = skippedSources.length - namesakeCount;
+  const hiddenCount = Math.max(0, skippedSources.length - PREVIEW);
+
   return (
     <>
+      {skippedSources.length > 0 && (
+        <p className="text-xs text-zinc-500">
+          <span className="font-mono tabular-nums text-zinc-300">{skippedSources.length}</span> skipped
+          {namesakeCount > 0 && <> · {namesakeCount} possible namesake{namesakeCount === 1 ? "" : "s"}</>}
+          {gatedCount > 0 && <> · {gatedCount} login-gated</>}
+          . None counts against the candidate.
+        </p>
+      )}
       {(unrelatedResultsFiltered ?? 0) > 0 && (
         <p className="text-xs text-zinc-500">
           {unrelatedResultsFiltered} unrelated search result
@@ -126,39 +142,45 @@ function SkippedSourcesList({
         </p>
       )}
       {skippedSources.length > 0 && (
-    <div className="space-y-2">
-      {skippedSources.map((s, i) => (
-        <div
-          key={i}
-          className="rounded-md border border-zinc-800 bg-[#111113] p-3 space-y-1.5"
-        >
-          <div className="flex items-center gap-2 flex-wrap">
-            <FlagBadge
-              label={s.reason === "LOGIN_GATED" ? "LOGIN_GATED · Login-Gated" : "AMBIGUOUS_NAMESAKE · Ambiguous Namesake"}
-              tone="zinc"
-            />
-            <span className="text-[10px] text-zinc-600 italic">
-              Neutral — zero penalty applied
-            </span>
-          </div>
-          {/* Only login-gated pages are linked; namesake URLs belong to other
-              people and are never hyperlinked (GDPR data minimisation). */}
-          {s.reason === "LOGIN_GATED" ? (
-            <a
-              href={s.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors break-all"
+        <ul className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800 bg-[#111113]">
+          {skippedSources.map((s, i) => (
+            <li
+              key={i}
+              className={`px-3 py-2 space-y-0.5 ${!showAll && i >= PREVIEW ? "hidden print:block" : ""}`}
             >
-              {s.title}
-            </a>
-          ) : (
-            <p className="text-xs text-zinc-400">{s.title}</p>
-          )}
-          <p className="text-xs text-zinc-600 leading-relaxed">{s.detail}</p>
-        </div>
-      ))}
-    </div>
+              <div className="flex items-baseline justify-between gap-3">
+                {/* Only login-gated pages are linked; namesake URLs belong to other
+                    people and are never hyperlinked (GDPR data minimisation). */}
+                {s.reason === "LOGIN_GATED" ? (
+                  <a
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-w-0 text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors break-all"
+                  >
+                    {s.title}
+                  </a>
+                ) : (
+                  <p className="min-w-0 text-xs text-zinc-400 break-words">{s.title}</p>
+                )}
+                <span className="shrink-0 text-[11px] text-zinc-600">
+                  {s.reason === "LOGIN_GATED" ? "Login-gated" : "Namesake"} · neutral
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-600 leading-relaxed">{s.detail}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((v) => !v)}
+          className="print:hidden text-xs text-zinc-400 hover:text-zinc-200 underline decoration-zinc-700 underline-offset-4 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+        >
+          {showAll ? "Show fewer" : `Show all ${skippedSources.length}`}
+        </button>
       )}
     </>
   );
