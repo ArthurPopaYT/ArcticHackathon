@@ -75,6 +75,54 @@ async function testTimeMachine(): Promise<void> {
   }
   const noKey = await runMultiPointTimeMachineAudit("https://x.example", 2020, "", { now: NOW });
   check("missing key → UNAVAILABLE without network", noKey.verdict === "UNAVAILABLE");
+
+  // Dated-search fallback (Time Machine 403 on our key). Hits must be about the target,
+  // not just on the same site. Cases taken from the live Mitchell Hashimoto run, 3.12.2026.
+  type Hit = { url: string; title: string; snippet?: string; published_at: string };
+  const datedSearch = (hits: Hit[]) => ({
+    now: NOW,
+    subjectName: "Mitchell Hashimoto",
+    fetchImpl: (async (url: RequestInfo | URL) =>
+      String(url).includes("/time-machine/")
+        ? new Response(JSON.stringify({ code: "time_machine_not_enabled" }), { status: 403 })
+        : new Response(JSON.stringify({ results: hits }), { status: 200 })) as typeof fetch,
+  });
+  const datedCases: Array<[string, string, number, Hit, TimeMachineVerdict]> = [
+    [
+      "namesake profile on the same site is not evidence",
+      "https://www.linkedin.com/in/mitchellh", 2023,
+      { url: "https://www.linkedin.com/in/mitchell-hara-1a2b3c", title: "Mitchell Hara - MGH Ventures | LinkedIn", published_at: "2016-05-13T00:00:00Z" },
+      "UNAVAILABLE",
+    ],
+    [
+      "unrelated page on an aggregator is not evidence",
+      "crunchbase.com", 2012,
+      { url: "https://www.crunchbase.com/organization/tiktok", title: "TikTok - Crunchbase Company Profile & Funding", published_at: "2000-02-04T00:00:00Z" },
+      "UNAVAILABLE",
+    ],
+    [
+      "the profile page itself is evidence",
+      "https://www.linkedin.com/in/mitchellh", 2023,
+      { url: "https://linkedin.com/in/mitchellh/", title: "Mitchell Hashimoto | LinkedIn", published_at: "2019-01-10T00:00:00Z" },
+      "CONSISTENT",
+    ],
+    [
+      "own commit in a moved repo is evidence",
+      "https://github.com/mitchellh/ghostty", 2023,
+      { url: "https://github.com/ghostty-org/ghostty/commit/9d89c56", title: "Merge pull request #285 from mitchellh/left-right-alt · ghostty-org/ghostty@9d89c56", published_at: "2023-08-14T00:00:00Z" },
+      "CONSISTENT",
+    ],
+    [
+      "free-text hit naming the candidate is evidence",
+      "HashiCorp founded 2012", 2012,
+      { url: "https://example.com/hashicorp", title: "Mitchell Hashimoto and Armon Dadgar start HashiCorp", snippet: "HashiCorp was founded in 2012", published_at: "2012-11-20T00:00:00Z" },
+      "CONSISTENT",
+    ],
+  ];
+  for (const [name, target, year, hit, expected] of datedCases) {
+    const r = await runMultiPointTimeMachineAudit(target, year, "test-key", datedSearch([hit]));
+    check(name, r.verdict === expected, `got ${r.verdict}`);
+  }
 }
 
 function testIdentityGraph(): void {

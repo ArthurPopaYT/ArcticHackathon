@@ -46,6 +46,8 @@ import { inspectCommitForensics, type CommitForensicsResult } from "./commit-for
 import { inspectBuilderPlatforms, type BuilderPlatformsResult } from "./social-forensics";
 import { computeScanTelemetry } from "./telemetry";
 import { getFallbackReport } from "./demo-fallback";
+import { applyThirdPartyPrivacy, containsNamePhrase, isPersonProfileUrl, urlWords } from "./third-party-privacy";
+import { isUnlawfulInterviewQuestion } from "./claim-scope";
 import { DEMO_PRESETS } from "@/config/presets";
 
 const SHARED_HOSTS = new Set([
@@ -62,6 +64,14 @@ const SHARED_HOSTS = new Set([
   "accesswire.com",
   "businesswire.com",
   "einpresswire.com",
+  // Aggregators: their domain age says nothing about the candidate's company.
+  "crunchbase.com",
+  "wikipedia.org",
+  "wellfound.com",
+  "angel.co",
+  "producthunt.com",
+  "pitchbook.com",
+  "dealroom.co",
 ]);
 
 const HARD_OUTAGE_PATTERN =
@@ -252,6 +262,7 @@ export async function runVerificationPipeline(
 
     // Two-signal disambiguation: score and partition all search result URLs
     const deterministicSkipped: SkippedSource[] = [];
+    const snippetByUrl = new Map<string, string>();
     const linkedUrls: string[] = [];
     const ambiguousUrls: string[] = [];
     const scoredUrlSeen = new Set<string>();
@@ -260,6 +271,22 @@ export async function runVerificationPipeline(
       for (const item of sr.results) {
         if (scoredUrlSeen.has(item.url)) continue;
         scoredUrlSeen.add(item.url);
+        snippetByUrl.set(item.url, item.snippet ?? "");
+        // A LinkedIn profile that does not carry the candidate's name belongs to someone
+        // else (e.g. another Benihana chef): never linked, never fetched.
+        if (
+          isPersonProfileUrl(item.url) &&
+          item.url !== input.anchorUrl?.trim() &&
+          !containsNamePhrase(input.name, [item.title, urlWords(item.url)])
+        ) {
+          deterministicSkipped.push({
+            url: item.url,
+            title: item.title,
+            reason: "AMBIGUOUS_NAMESAKE",
+            detail: "LinkedIn profile of a different person; never attributed to the candidate.",
+          });
+          continue;
+        }
         const sig = scoreEvidenceSignals(input, { url: item.url, title: item.title, snippet: item.snippet });
         if (sig.status === "LINKED") {
           linkedUrls.push(item.url);
@@ -295,7 +322,8 @@ export async function runVerificationPipeline(
         const audit = await runMultiPointTimeMachineAudit(
           check.target || check.query,
           claimedStartYear,
-          process.env.KEENABLE_API_KEY ?? ""
+          process.env.KEENABLE_API_KEY ?? "",
+          { subjectName: input.name }
         );
         timeMachineQueries += audit.snapshots.filter((s) => !s.error).length;
 
@@ -662,7 +690,20 @@ export async function runVerificationPipeline(
     for (const s of deterministicSkipped) {
       if (!skippedByUrl.has(s.url)) skippedByUrl.set(s.url, s);
     }
-    const mergedSkippedSources = Array.from(skippedByUrl.values());
+    // Third-party privacy: drop unrelated search noise, withhold other people's names.
+    const privacy = applyThirdPartyPrivacy(
+      input,
+      { claims: dossier.claims, skippedSources: Array.from(skippedByUrl.values()), summary: dossier.summary },
+      snippetByUrl
+    );
+    const mergedSkippedSources = privacy.skippedSources;
+    if (privacy.summary.unrelatedResultsFiltered || privacy.withheldNames.length) {
+      emitAndLog(
+        "VERIFY",
+        `Privacy: ${privacy.summary.unrelatedResultsFiltered ?? 0} unrelated search results dropped, ` +
+          `${privacy.withheldNames.length} third-party name(s) withheld.`
+      );
+    }
 
     // Merge identity warnings (deduplicate by type+title)
     const detectorWarnings = toIdentityWarnings({ github, degree, linkGraph });
@@ -680,7 +721,7 @@ export async function runVerificationPipeline(
       dossier.paidAuthorityDetected || syndicationWarnings.length > 0 || linkGraph.paidPrRisk;
 
     const mergedSummary = {
-      ...dossier.summary,
+      ...privacy.summary,
       namesakeSkippedCount: mergedSkippedSources.filter((s) => s.reason === "AMBIGUOUS_NAMESAKE").length,
       loginGatedSkippedCount: mergedSkippedSources.filter((s) => s.reason === "LOGIN_GATED").length,
       paidAuthorityCount: dossier.claims.filter((c) => c.paidAuthorityFlag).length,
@@ -707,7 +748,10 @@ export async function runVerificationPipeline(
 
     const finalReport = updateReport(reportId, {
       status: "COMPLETED",
-      claims: dossier.claims,
+      claims: privacy.claims.map((c) => ({
+        ...c,
+        interviewQuestions: c.interviewQuestions.filter((q) => !isUnlawfulInterviewQuestion(q)),
+      })),
       skippedSources: mergedSkippedSources,
       identityWarnings: mergedIdentityWarnings,
       paidAuthorityDetected,

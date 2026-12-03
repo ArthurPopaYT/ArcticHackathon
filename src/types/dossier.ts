@@ -119,6 +119,8 @@ export interface ScanSummary {
   timelineMismatchCount: number;
   loginGatedSkippedCount: number;
   namesakeSkippedCount: number;
+  /** Search results without the candidate's full name: dropped, not listed. */
+  unrelatedResultsFiltered?: number;
 }
 
 export interface ScanReport {

@@ -109,11 +109,23 @@ function formatCapturedAt(value: string): string {
   return Number.isNaN(d.getTime()) ? value : d.toISOString().slice(0, 10);
 }
 
-function SkippedSourcesList({ skippedSources }: { skippedSources: SkippedSource[] }) {
-  if (skippedSources.length === 0) {
-    return <p className="text-xs text-zinc-600">No skipped sources.</p>;
-  }
+function SkippedSourcesList({
+  skippedSources,
+  unrelatedResultsFiltered,
+}: {
+  skippedSources: SkippedSource[];
+  unrelatedResultsFiltered?: number;
+}) {
   return (
+    <>
+      {(unrelatedResultsFiltered ?? 0) > 0 && (
+        <p className="text-xs text-zinc-500">
+          {unrelatedResultsFiltered} unrelated search result
+          {unrelatedResultsFiltered === 1 ? "" : "s"} without the
+          candidate&apos;s full name filtered out and not used.
+        </p>
+      )}
+      {skippedSources.length > 0 && (
     <div className="space-y-2">
       {skippedSources.map((s, i) => (
         <div
@@ -129,18 +141,26 @@ function SkippedSourcesList({ skippedSources }: { skippedSources: SkippedSource[
               Neutral — zero penalty applied
             </span>
           </div>
-          <a
-            href={s.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors break-all"
-          >
-            {s.title}
-          </a>
+          {/* Only login-gated pages are linked; namesake URLs belong to other
+              people and are never hyperlinked (GDPR data minimisation). */}
+          {s.reason === "LOGIN_GATED" ? (
+            <a
+              href={s.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors break-all"
+            >
+              {s.title}
+            </a>
+          ) : (
+            <p className="text-xs text-zinc-400">{s.title}</p>
+          )}
           <p className="text-xs text-zinc-600 leading-relaxed">{s.detail}</p>
         </div>
       ))}
     </div>
+      )}
+    </>
   );
 }
 
@@ -715,16 +735,21 @@ export default function FullDossier({ report }: { report: ScanReport }) {
             ))}
           </div>
 
+          {(skippedSources.length > 0 || (summary.unrelatedResultsFiltered ?? 0) > 0) && (
           <div className="space-y-3">
             <h2 className="text-sm font-medium text-zinc-300">
               Skipped (Neutral — Zero Penalty)
             </h2>
             <p className="text-xs text-zinc-500">
               Login-gated pages and ambiguous namesakes are never counted against
-              the candidate.
+              the candidate. Names of other people are withheld (GDPR data minimisation).
             </p>
-            <SkippedSourcesList skippedSources={skippedSources} />
+            <SkippedSourcesList
+              skippedSources={skippedSources}
+              unrelatedResultsFiltered={summary.unrelatedResultsFiltered}
+            />
           </div>
+          )}
         </div>
       )}
 
@@ -1016,15 +1041,19 @@ export default function FullDossier({ report }: { report: ScanReport }) {
       )}
 
       {/* Neutral Skips Audit Trail */}
-      {skippedSources.length > 0 && (
+      {(skippedSources.length > 0 || (summary.unrelatedResultsFiltered ?? 0) > 0) && (
         <div className="space-y-3">
           <h2 className="text-sm font-medium text-zinc-300">
             Neutral Skips Audit Trail
           </h2>
           <p className="text-xs text-zinc-500">
-            Sources below were skipped — neutral, zero penalty applied.
+            Sources below were skipped — neutral, zero penalty applied. Names of
+            other people are withheld (GDPR data minimisation).
           </p>
-          <SkippedSourcesList skippedSources={skippedSources} />
+          <SkippedSourcesList
+            skippedSources={skippedSources}
+            unrelatedResultsFiltered={summary.unrelatedResultsFiltered}
+          />
         </div>
       )}
 

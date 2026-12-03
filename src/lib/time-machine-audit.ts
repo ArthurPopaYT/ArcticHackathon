@@ -46,6 +46,8 @@ export interface TimeMachineAuditOptions {
   /** Injected for tests. Defaults to the current time. */
   now?: Date;
   timeoutMs?: number;
+  /** The candidate's name. Dated-search hits that do not name them are ignored (see isRelevantHit). */
+  subjectName?: string;
 }
 
 /** RFC 3339 UTC without milliseconds, e.g. 2024-12-31T23:59:59Z */
@@ -74,6 +76,48 @@ function tokens(text: string): Set<string> {
       .split(/[^a-z0-9]+/)
       .filter((t) => t.length > 2)
   );
+}
+
+/** Lowercase host + path, without protocol, "www." or trailing slash. */
+function normalizePageUrl(raw: string): string | undefined {
+  try {
+    const u = new URL(raw.trim());
+    return `${u.hostname.replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}`.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A dated search hit only counts if it is about the target, not merely on the same site.
+ * - URL with a path: the hit is that page (or under it), or mentions every word of the path,
+ *   so "linkedin.com/in/mitchell-hara-…" cannot confirm "linkedin.com/in/mitchellh",
+ *   while a commit "from mitchellh/…" in ghostty-org/ghostty still confirms github.com/mitchellh/ghostty.
+ * - Anything else (free text, bare domain): the hit must name the candidate, so an unrelated
+ *   "TikTok – Crunchbase Company Profile" cannot confirm a founding date.
+ * Stricter is safe here: a rejected hit makes the audit UNAVAILABLE (neutral), never a red flag.
+ */
+export function isRelevantHit(
+  target: string,
+  hit: { url?: string; title?: string; snippet?: string },
+  subjectName?: string
+): boolean {
+  const have = tokens(`${hit.title ?? ""} ${hit.snippet ?? ""} ${hit.url ?? ""}`);
+  if (isUrl(target)) {
+    const want = normalizePageUrl(target);
+    const got = hit.url ? normalizePageUrl(hit.url) : undefined;
+    if (want && got && (got === want || got.startsWith(`${want}/`))) return true;
+    let pathWords: string[] = [];
+    try {
+      pathWords = Array.from(tokens(new URL(target.trim()).pathname));
+    } catch {
+      // unparseable URL: fall through to the name rule
+    }
+    if (pathWords.length > 0) return pathWords.every((w) => have.has(w));
+  }
+  const nameWords = Array.from(tokens((subjectName ?? "").replace(/\(fictional\)/gi, " ")));
+  // No name given (old callers/tests): keep the previous behaviour.
+  return nameWords.length === 0 || nameWords.every((w) => have.has(w));
 }
 
 function jaccard(a: Set<string>, b: Set<string>): number {
@@ -185,7 +229,8 @@ async function probePublishedBefore(
   asOfIso: string,
   apiKey: string,
   fetchImpl: typeof fetch,
-  timeoutMs: number
+  timeoutMs: number,
+  subjectName?: string
 ): Promise<ProbeOutcome> {
   let query = target;
   let site: string | undefined;
@@ -206,7 +251,7 @@ async function probePublishedBefore(
       body: JSON.stringify({
         query,
         published_before: asOfIso.slice(0, 10),
-        max_results: 3,
+        max_results: 5,
         snippet_max_length: 300,
         ...(site ? { site } : {}),
       }),
@@ -227,6 +272,8 @@ async function probePublishedBefore(
     const dated = results.filter((r) => {
       const d = Date.parse(str(r.published_at) ?? str(r.published) ?? "");
       if (!Number.isFinite(d) || d > cutoff) return false;
+      // Same site is not enough: the hit must be about this page / this person.
+      if (!isRelevantHit(target, { url: str(r.url), title: str(r.title), snippet: str(r.snippet) }, subjectName)) return false;
       // Free-text targets: the result must mention most of the query's words,
       // so a generic company page cannot "confirm" an individual's claim.
       if (!site) {
@@ -274,11 +321,12 @@ async function runPublishedBeforeAudit(
   probes: string[],
   apiKey: string,
   fetchImpl: typeof fetch,
-  timeoutMs: number
+  timeoutMs: number,
+  subjectName?: string
 ): Promise<TimeMachineAuditResult> {
   // Only the claimed year and the year after matter for "evidence existed back then".
   const early = probes.slice(0, 2);
-  const outcomes = await Promise.all(early.map((p) => probePublishedBefore(target, p, apiKey, fetchImpl, timeoutMs)));
+  const outcomes = await Promise.all(early.map((p) => probePublishedBefore(target, p, apiKey, fetchImpl, timeoutMs, subjectName)));
   const snapshots = outcomes.map((o) => o.snapshot);
   const found = snapshots.find((s) => s.foundInIndex);
   if (found) {
@@ -334,7 +382,7 @@ export async function runMultiPointTimeMachineAudit(
     outcomes.push(outcome);
     // Time Machine off on this key (403): use dated Keenable search instead.
     if (outcome.kind === "error" && (outcome.notEnabled || outcome.snapshot.error?.startsWith("HTTP_403"))) {
-      return runPublishedBeforeAudit(target, claimedStartYear, probes, apiKey, fetchImpl, timeoutMs);
+      return runPublishedBeforeAudit(target, claimedStartYear, probes, apiKey, fetchImpl, timeoutMs, options.subjectName);
     }
     // Stop early if the feature is off: the other probes would fail the same way.
     if (outcome.kind === "error" && outcome.notEnabled) {
