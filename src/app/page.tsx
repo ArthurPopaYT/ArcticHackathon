@@ -191,12 +191,15 @@ export default function HomePage() {
       {/* Hero: text on the canvas; the scan form below is the one primary action */}
       <section className="space-y-3 pt-2">
         <h1 className="max-w-2xl text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-          Check proof of work before you hire or invest
+          Big claims. Small receipts?
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
-          Cross-checks public commits, registries, historical snapshots and
-          paid PR claims against independent sources. Every verdict cites a
-          receipt; a human makes the call.
+          LinkedIn is full of impressive titles and extraordinary claims. We
+          check the evidence behind them — from GitHub commits to company
+          records and historical web archives.
+        </p>
+        <p className="max-w-2xl text-sm text-zinc-300">
+          No witch hunts. No black-box judgments. Just receipts.
         </p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
           <Link
@@ -205,15 +208,15 @@ export default function HomePage() {
           >
             Individuals
           </Link>
-          <span className="font-mono tabular-nums">{BRAND.unlockPriceLabel} per dossier</span>
-          <span aria-hidden="true" className="text-zinc-700">·</span>
+          <span className="font-mono tabular-nums">{BRAND.unlockPriceLabel} per report</span>
+          <span aria-hidden="true" className="px-1 text-zinc-700">|</span>
           <Link
             href="/companies"
             className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-100 hover:decoration-zinc-400 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
           >
-            Companies and VCs
+            Recruiters &amp; VCs
           </Link>
-          <span className="font-mono tabular-nums">from {BRAND.proPriceLabel}</span>
+          <span className="font-mono tabular-nums">{BRAND.proPriceLabel}</span>
         </p>
       </section>
 
