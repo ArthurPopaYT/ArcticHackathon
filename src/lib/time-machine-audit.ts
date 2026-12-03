@@ -1,0 +1,288 @@
+// Keenable Time Machine: multi-point audit of a dated claim.
+//
+// API (tested 2026-12-03; see KEENABLE_API_CONTRACT.md):
+//   POST https://api.keenable.ai/v1/time-machine/search  { query, as_of, max_results, snippet_max_length }
+//   POST https://api.keenable.ai/v1/time-machine/fetch   { urls: [url], as_of, content: { max_chars } }
+//   Header: X-API-Key. `as_of` is RFC 3339 UTC ("...Z").
+//   When Time Machine is not enabled for the org: 403 { code: "time_machine_not_enabled" }.
+//
+// Important semantics: "not captured" means Keenable has no stored copy from then,
+// NOT that the page or project did not exist. A missing capture is therefore
+// reported as BACKDATED_OR_MISSING (a prompt for a human to ask), never as proof.
+
+const BASE_URL = (process.env.KEENABLE_BASE_URL || "https://api.keenable.ai").replace(/\/+$/, "");
+const TIMEOUT_MS = 12_000;
+
+export type TimeMachineVerdict =
+  | "CONSISTENT"
+  | "BACKDATED_OR_MISSING"
+  | "RETROACTIVELY_REWRITTEN"
+  | "UNAVAILABLE";
+
+export interface TimeMachineSnapshot {
+  asOfIso: string;
+  foundInIndex: boolean;
+  title?: string;
+  snippet?: string;
+  url?: string;
+  acquiredAt?: string;
+  /** Set when this probe could not run (403, timeout, network, HTTP error). */
+  error?: string;
+}
+
+export interface TimeMachineAuditResult {
+  target: string;
+  claimedStartYear: number;
+  snapshots: TimeMachineSnapshot[];
+  verdict: TimeMachineVerdict;
+  summary: string;
+}
+
+export interface TimeMachineAuditOptions {
+  /** Injected for tests. Defaults to global fetch. */
+  fetchImpl?: typeof fetch;
+  /** Injected for tests. Defaults to the current time. */
+  now?: Date;
+  timeoutMs?: number;
+}
+
+/** RFC 3339 UTC without milliseconds, e.g. 2024-12-31T23:59:59Z */
+export function toRfc3339Z(date: Date): string {
+  return date.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** The three probe moments: end of claimed year, end of the year after, and now (never in the future). */
+export function buildProbeTimestamps(claimedStartYear: number, now: Date = new Date()): string[] {
+  const nowIso = toRfc3339Z(now);
+  const endOf = (year: number) => {
+    const d = new Date(Date.UTC(year, 11, 31, 23, 59, 59));
+    return d.getTime() > now.getTime() ? nowIso : toRfc3339Z(d);
+  };
+  return [endOf(claimedStartYear), endOf(claimedStartYear + 1), nowIso];
+}
+
+function isUrl(target: string): boolean {
+  return /^https?:\/\//i.test(target.trim());
+}
+
+function tokens(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length > 2)
+  );
+}
+
+function jaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 && b.size === 0) return 1;
+  let inter = 0;
+  a.forEach((t) => {
+    if (b.has(t)) inter++;
+  });
+  return inter / (a.size + b.size - inter);
+}
+
+type ProbeOutcome =
+  | { kind: "ok"; snapshot: TimeMachineSnapshot }
+  | { kind: "error"; snapshot: TimeMachineSnapshot; notEnabled: boolean };
+
+async function probe(
+  target: string,
+  asOfIso: string,
+  apiKey: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number
+): Promise<ProbeOutcome> {
+  const urlMode = isUrl(target);
+  const endpoint = urlMode ? "/v1/time-machine/fetch" : "/v1/time-machine/search";
+  const body = urlMode
+    ? { urls: [target.trim()], as_of: asOfIso, content: { max_chars: 600 } }
+    : { query: target, as_of: asOfIso, max_results: 3, snippet_max_length: 300 };
+
+  try {
+    const res = await fetchImpl(`${BASE_URL}${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!res.ok) {
+      let code = "";
+      try {
+        const err = (await res.json()) as Record<string, unknown>;
+        code = typeof err.code === "string" ? err.code : "";
+      } catch {
+        // body was not JSON
+      }
+      const notEnabled = res.status === 403 && code === "time_machine_not_enabled";
+      return {
+        kind: "error",
+        notEnabled,
+        snapshot: {
+          asOfIso,
+          foundInIndex: false,
+          error: notEnabled ? "TIME_MACHINE_NOT_ENABLED" : `HTTP_${res.status}${code ? `_${code}` : ""}`,
+        },
+      };
+    }
+
+    const payload = (await res.json()) as { results?: Array<Record<string, unknown>> };
+    const first = Array.isArray(payload.results) ? payload.results[0] : undefined;
+    const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+    if (urlMode) {
+      const found = !!first && first.status === "ok";
+      return {
+        kind: "ok",
+        snapshot: {
+          asOfIso,
+          foundInIndex: found,
+          url: str(first?.url) ?? target,
+          title: found ? str(first?.title) : undefined,
+          snippet: found ? str(first?.content)?.slice(0, 300) : undefined,
+          acquiredAt: found ? str(first?.acquired_at) : undefined,
+        },
+      };
+    }
+
+    return {
+      kind: "ok",
+      snapshot: {
+        asOfIso,
+        foundInIndex: !!first,
+        url: str(first?.url),
+        title: str(first?.title),
+        snippet: str(first?.snippet)?.slice(0, 300),
+        acquiredAt: str(first?.acquired_at),
+      },
+    };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : "";
+    return {
+      kind: "error",
+      notEnabled: false,
+      snapshot: {
+        asOfIso,
+        foundInIndex: false,
+        error: name === "TimeoutError" || name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR",
+      },
+    };
+  }
+}
+
+export async function runMultiPointTimeMachineAudit(
+  targetUrlOrQuery: string,
+  claimedStartYear: number,
+  apiKey: string,
+  options: TimeMachineAuditOptions = {}
+): Promise<TimeMachineAuditResult> {
+  const target = targetUrlOrQuery.trim();
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? new Date();
+  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+  const probes = buildProbeTimestamps(claimedStartYear, now);
+
+  if (!apiKey) {
+    return {
+      target,
+      claimedStartYear,
+      snapshots: probes.map((asOfIso) => ({ asOfIso, foundInIndex: false, error: "KEENABLE_API_KEY_MISSING" })),
+      verdict: "UNAVAILABLE",
+      summary: "Time Machine audit skipped: no Keenable API key.",
+    };
+  }
+
+  const outcomes: ProbeOutcome[] = [];
+  for (const asOfIso of probes) {
+    const outcome = await probe(target, asOfIso, apiKey, fetchImpl, timeoutMs);
+    outcomes.push(outcome);
+    // Stop early if the feature is off: the other probes would fail the same way.
+    if (outcome.kind === "error" && outcome.notEnabled) {
+      for (const rest of probes.slice(outcomes.length)) {
+        outcomes.push({ kind: "error", notEnabled: true, snapshot: { asOfIso: rest, foundInIndex: false, error: "TIME_MACHINE_NOT_ENABLED" } });
+      }
+      break;
+    }
+  }
+
+  const snapshots = outcomes.map((o) => o.snapshot);
+  const [claimed, nextYear, today] = snapshots;
+  const okCount = outcomes.filter((o) => o.kind === "ok").length;
+
+  if (outcomes.some((o) => o.kind === "error" && o.notEnabled)) {
+    return {
+      target,
+      claimedStartYear,
+      snapshots,
+      verdict: "UNAVAILABLE",
+      summary: "Time Machine is not enabled on this Keenable key (403). Timeline not checked; no penalty applied.",
+    };
+  }
+
+  // The early probes decide the verdict; without them we cannot say anything.
+  if (claimed.error && nextYear.error) {
+    return {
+      target,
+      claimedStartYear,
+      snapshots,
+      verdict: "UNAVAILABLE",
+      summary: `Time Machine probes failed (${claimed.error}). Timeline not checked; no penalty applied.`,
+    };
+  }
+
+  const earliestFound = [claimed, nextYear].find((s) => s.foundInIndex);
+
+  if (earliestFound) {
+    // For a URL target, compare the earliest copy with today's copy.
+    if (isUrl(target) && today.foundInIndex && !today.error) {
+      const before = tokens(`${earliestFound.title ?? ""} ${earliestFound.snippet ?? ""}`);
+      const after = tokens(`${today.title ?? ""} ${today.snippet ?? ""}`);
+      const similarity = jaccard(before, after);
+      if (before.size >= 5 && after.size >= 5 && similarity < 0.15) {
+        return {
+          target,
+          claimedStartYear,
+          snapshots,
+          verdict: "RETROACTIVELY_REWRITTEN",
+          summary:
+            `A copy existed by ${earliestFound.asOfIso.slice(0, 10)}, but today's page shares only ` +
+            `${Math.round(similarity * 100)}% of its wording ("${earliestFound.title ?? "untitled"}" → ` +
+            `"${today.title ?? "untitled"}"). Ask what the page originally described.`,
+        };
+      }
+    }
+    return {
+      target,
+      claimedStartYear,
+      snapshots,
+      verdict: "CONSISTENT",
+      summary: `Keenable has a copy from ${earliestFound.acquiredAt?.slice(0, 10) ?? earliestFound.asOfIso.slice(0, 10)}, consistent with the claimed start in ${claimedStartYear}.`,
+    };
+  }
+
+  if (today.foundInIndex) {
+    return {
+      target,
+      claimedStartYear,
+      snapshots,
+      verdict: "BACKDATED_OR_MISSING",
+      summary:
+        `No copy captured by the end of ${claimedStartYear + 1}, but one exists today` +
+        `${today.acquiredAt ? ` (captured ${today.acquiredAt.slice(0, 10)})` : ""}. ` +
+        `The claimed ${claimedStartYear} start could be backdated, or Keenable simply missed it: ask for early evidence.`,
+    };
+  }
+
+  return {
+    target,
+    claimedStartYear,
+    snapshots,
+    verdict: okCount > 0 ? "BACKDATED_OR_MISSING" : "UNAVAILABLE",
+    summary:
+      okCount > 0
+        ? `Keenable has no captured copy at any probe point (${claimedStartYear}, ${claimedStartYear + 1}, today). No evidence either way: ask the candidate for early proof.`
+        : "Time Machine probes failed. Timeline not checked; no penalty applied.",
+  };
+}
