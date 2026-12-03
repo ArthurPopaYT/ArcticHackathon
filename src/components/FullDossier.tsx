@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { ScanReport, ClaimCategory } from "@/types/dossier";
+import { exportDossierToMarkdown } from "@/lib/export-dossier";
 import {
   VerdictBadge,
   SourceTierBadge,
@@ -24,82 +25,6 @@ const targetTypeLabel: Record<string, string> = {
   CONTRADICTION_PROBE: "Contradiction Probe",
 };
 
-function buildMarkdown(report: ScanReport): string {
-  const { summary, claims, skippedSources, identityWarnings } = report;
-  const lines: string[] = [];
-
-  lines.push(`# ${summary.headline}`);
-  lines.push(`\n${summary.overallNote}\n`);
-  lines.push(`## Summary`);
-  lines.push(`- Verified: ${summary.verifiedCount}`);
-  lines.push(`- Private / Unverifiable: ${summary.privateUnverifiableCount}`);
-  lines.push(`- Contradicted: ${summary.contradictedCount}`);
-  lines.push(
-    `- Paid PR / Timeline Flags: ${summary.paidAuthorityCount + summary.timelineMismatchCount}`
-  );
-
-  if (identityWarnings.length > 0) {
-    lines.push(`\n## Identity & Paid Authority Warnings`);
-    for (const w of identityWarnings) {
-      lines.push(`\n### [${w.severity}] ${w.title}`);
-      lines.push(`*Type: ${w.type}*`);
-      lines.push(`\n${w.detail}`);
-    }
-  }
-
-  lines.push(`\n## Claims`);
-  for (const claim of claims) {
-    lines.push(`\n### ${claim.text}`);
-    lines.push(
-      `**Verdict:** ${claim.bucket} | **Category:** ${claim.category}${
-        claim.claimedDate ? ` | **Date:** ${claim.claimedDate}` : ""
-      }`
-    );
-    lines.push(`\n${claim.summary}`);
-
-    if (claim.timeMachineDiff) {
-      const d = claim.timeMachineDiff;
-      lines.push(`\n**Time Machine Diff**`);
-      lines.push(`- Target: ${d.target}`);
-      lines.push(`- Claimed: ${d.claimedDate}`);
-      lines.push(`- Checked As Of: ${d.checkedAsOf}`);
-      lines.push(`- Found in Index: ${d.foundInIndex ? "Yes" : "No"}`);
-      lines.push(`- ${d.mismatch ? "Mismatch" : "Match"}: ${d.summary}`);
-      if (d.sourceUrl) lines.push(`- Source: ${d.sourceUrl}`);
-    }
-
-    if (claim.evidence.length > 0) {
-      lines.push(`\n**Source Receipts**`);
-      for (const ev of claim.evidence) {
-        lines.push(
-          `- [${ev.title}](${ev.url}) — ${ev.tier}: ${ev.snippet}`
-        );
-        if (ev.paidPrFlags.length > 0) {
-          lines.push(`  - Paid PR flags: ${ev.paidPrFlags.join(", ")}`);
-        }
-      }
-    }
-
-    if (claim.interviewQuestions.length > 0) {
-      lines.push(`\n**Interview Questions**`);
-      for (const q of claim.interviewQuestions) {
-        lines.push(`- **[${q.targetType}]** ${q.question}`);
-        lines.push(`  - What to listen for: ${q.whatToListenFor}`);
-      }
-    }
-  }
-
-  if (skippedSources.length > 0) {
-    lines.push(`\n## Neutral Skips Audit Trail`);
-    lines.push(`*All skips below are neutral — zero penalty applied.*`);
-    for (const s of skippedSources) {
-      lines.push(`\n- **${s.reason}** — [${s.title}](${s.url})`);
-      lines.push(`  ${s.detail}`);
-    }
-  }
-
-  return lines.join("\n");
-}
 
 function MetricCell({
   value,
@@ -132,11 +57,22 @@ export default function FullDossier({ report }: { report: ScanReport }) {
     summary.paidAuthorityCount + summary.timelineMismatchCount;
 
   function handleCopyMarkdown() {
-    const md = buildMarkdown(report);
+    const md = exportDossierToMarkdown(report);
     navigator.clipboard.writeText(md).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
+  }
+
+  function handleExportMd() {
+    const content = exportDossierToMarkdown(report);
+    const blob = new Blob([content], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `verifyr-dossier-${report.id}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -158,6 +94,12 @@ export default function FullDossier({ report }: { report: ScanReport }) {
               className="px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors"
             >
               {copied ? "Copied" : "Copy Markdown"}
+            </button>
+            <button
+              onClick={handleExportMd}
+              className="px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors"
+            >
+              Export .md
             </button>
             <button
               onClick={() => window.print()}

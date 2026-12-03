@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { DetectorBundle } from "./detectors";
 import type {
   ScanInput,
   AtomicClaim,
@@ -190,7 +191,8 @@ Rules:
 - Extract 3–8 atomic claims. Each claim must be a single verifiable assertion.
 - Design up to 8 search queries. Use compound queries: "Full Name" "Company", "Full Name" "Project", site:linkedin.com/in/, site:linkedin.com/pulse/, github.com/<handle>, npm, PyPI, arXiv, Crunchbase as relevant.
 - Design up to 4 timeMachineChecks only for claims with specific dates, startup launches, or domain/role launches.
-- timeMachineChecks.asOfIso must be RFC 3339 with Z timezone (e.g., "2021-03-01T00:00:00Z").`;
+- timeMachineChecks.asOfIso must be RFC 3339 with Z timezone (e.g., "2021-03-01T00:00:00Z").
+- For ANY claim with category "AWARD" (hackathons, competitions, prizes, recognitions — e.g. "JunctionX Lisbon 2025", "Forbes 30 Under 30"): ALWAYS generate a dedicated search query targeting the official winners or award roster page (e.g., \`"JunctionX Lisbon 2025" winners\`, \`site:forbes.com "30 Under 30" "<Name>"\`). These queries must check the claim against the primary official list with clickable citations so unconfirmed award claims are directly verified against official sources.`;
 
   const response = await client.messages.create({
     model: CLAUDE_MODEL,
@@ -228,8 +230,47 @@ export async function evaluateEvidenceAndBuildDossier(params: {
   searchResults: Array<{ query: string; results: SearchResultItem[] }>;
   fetchedPages: FetchedPageRecord[];
   timeMachineResults: TimeMachineRecord[];
+  detectorBundle?: DetectorBundle;
 }): Promise<DossierOutput> {
-  const { input, claims, searchResults, fetchedPages, timeMachineResults } = params;
+  const { input, claims, searchResults, fetchedPages, timeMachineResults, detectorBundle } = params;
+
+  const deterministicDetectors = detectorBundle
+    ? {
+        github: detectorBundle.github
+          ? {
+              status: detectorBundle.github.status,
+              found: detectorBundle.github.found,
+              username: detectorBundle.github.username,
+              accountAgeYears: detectorBundle.github.accountAgeYears,
+              publicRepos: detectorBundle.github.publicRepos,
+              originalReposCount: detectorBundle.github.originalReposCount,
+              forkedReposCount: detectorBundle.github.forkedReposCount,
+              flags: detectorBundle.github.flags,
+            }
+          : undefined,
+        degree: detectorBundle.degree
+          ? {
+              flagged: detectorBundle.degree.flagged,
+              warningDetail: detectorBundle.degree.warningDetail,
+              matches: detectorBundle.degree.matches.map((m) => ({
+                credentialKeyword: m.credentialKeyword,
+                institution: m.institution,
+                degreeWording: m.degreeWording,
+                clarification: m.clarification,
+                snippet: m.snippet,
+              })),
+            }
+          : undefined,
+        linkGraph: detectorBundle.linkGraph
+          ? {
+              circularShellRisk: detectorBundle.linkGraph.circularShellRisk,
+              oneWayLinkRisk: detectorBundle.linkGraph.oneWayLinkRisk,
+              paidPrRisk: detectorBundle.linkGraph.paidPrRisk,
+              notes: detectorBundle.linkGraph.notes,
+            }
+          : undefined,
+      }
+    : undefined;
 
   const evidencePacket = JSON.stringify(
     {
@@ -239,6 +280,7 @@ export async function evaluateEvidenceAndBuildDossier(params: {
         handle: input.handle,
         companyOrOrg: input.companyOrOrg,
       },
+      ...(deterministicDetectors ? { deterministicDetectors } : {}),
       claims,
       searchResults: searchResults.map((s) => ({
         query: s.query,
@@ -290,6 +332,10 @@ MANDATORY RULES:
 6. INTERVIEW QUESTIONS: Generate exactly 3 sharp, claim-specific questions for EVERY claim classified as PRIVATE_UNVERIFIABLE or CONTRADICTED. Each question must have targetType (TECHNICAL_PROBE, REFERENCE_CHECK, or CONTRADICTION_PROBE), question, and whatToListenFor.
 7. IDENTITY WARNINGS: Emit identityWarnings for TWO_ACTIVE_LIVES, ONE_WAY_LINK, ACCOUNT_AGE_MISMATCH, DEGREE_INFLATION, PAID_AUTHORITY_ONLY when evidence triggers them. Severity: HIGH or MEDIUM.
 8. SUMMARY: Compute counts accurately from the resulting arrays.
+10. DETERMINISTIC DETECTORS: If deterministicDetectors is present in the evidence packet, incorporate its findings into claim verdicts and paidAuthorityFlag.
+   - If github.status === "no_handle" or "rate_limited": treat as strictly NEUTRAL — zero penalty, do not flag or penalise.
+   - If degree.flagged is true and any match has degreeWording: true: classify that education claim as CONTRADICTED (credential inflation) and cite the match's clarification in the claim summary.
+   - If linkGraph.paidPrRisk is true: treat the anchor/PR source as Tier 2 self-reported/paid PR (paidAuthorityFlag: true); never count it as independent proof.
 9. TIME MACHINE VERDICTS: Each timeMachineResult may include a verdict, auditSummary, and snapshots from a multi-point audit.
    - verdict === "UNAVAILABLE": Never penalize the claim. Set timeMachineDiff to null, or if setting it, note neutrally that timeline data was unavailable; mismatch must be false.
    - verdict === "RETROACTIVELY_REWRITTEN" or "BACKDATED_OR_MISSING": Populate claim.timeMachineDiff with checkedAsOf (asOfIso of the earliest probe snapshot), foundInIndex (true if any snapshot foundInIndex is true), mismatch: true, and summary taken verbatim from auditSummary.

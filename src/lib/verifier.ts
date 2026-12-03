@@ -16,6 +16,7 @@ import {
 } from "./keenable";
 import { scoreEvidenceSignals, detectSyndicatedPrCopy, detectTwoActiveLives } from "./identity-graph";
 import { runMultiPointTimeMachineAudit } from "./time-machine-audit";
+import { inspectGitHubProfile, detectDegreeInflation, analyzeLinkGraph, toIdentityWarnings } from "./detectors";
 
 function makeEvent(stage: StreamStage, message: string, detail?: string): StreamEvent {
   return {
@@ -72,6 +73,29 @@ export async function runVerificationPipeline(
     }
 
     emitAndLog("INIT", "Input validated.", `Subject: ${input.name}`);
+
+    // ── Detector: GitHub ──────────────────────────────────────────────────────
+    const ghTarget =
+      input.anchorUrl && /github\.com/i.test(input.anchorUrl)
+        ? input.anchorUrl
+        : (input.handle ?? "");
+    const github = await inspectGitHubProfile(ghTarget);
+    if (github.status === "ok") {
+      emitAndLog(
+        "INIT",
+        `GitHub: @${github.username} (${github.originalReposCount} original / ${github.forkedReposCount} forked)`
+      );
+    } else {
+      emitAndLog("INIT", `GitHub: ${github.status}`, github.note);
+    }
+
+    // ── Detector: Degree inflation ────────────────────────────────────────────
+    const degree = detectDegreeInflation(
+      [input.bioText, input.pdfText].filter(Boolean).join("\n")
+    );
+    if (degree.flagged) {
+      emitAndLog("VERIFY", "Degree inflation pattern detected", degree.warningDetail);
+    }
 
     // ── Step 2: EXTRACT ───────────────────────────────────────────────────────
     emitAndLog("EXTRACT", "Extracting claims and building search plan…");
@@ -287,6 +311,16 @@ export async function runVerificationPipeline(
       );
     }
 
+    // ── Detector: Link graph ──────────────────────────────────────────────────
+    const linkGraph = analyzeLinkGraph(
+      input.anchorUrl,
+      fetchedPages.map((p) => p.url),
+      [github.username, input.handle].filter((v): v is string => Boolean(v?.trim()))
+    );
+    if (linkGraph.paidPrRisk || linkGraph.circularShellRisk || linkGraph.oneWayLinkRisk) {
+      emitAndLog("VERIFY", "Link graph flags detected", linkGraph.notes.join(" "));
+    }
+
     // ── Step 6: VERIFY ────────────────────────────────────────────────────────
     emitAndLog("VERIFY", "Evaluating evidence and building dossier…");
 
@@ -296,6 +330,7 @@ export async function runVerificationPipeline(
       searchResults,
       fetchedPages,
       timeMachineResults,
+      detectorBundle: { github, degree, linkGraph },
     });
 
     // Merge deterministic skipped sources (deduplicate by url)
@@ -307,9 +342,10 @@ export async function runVerificationPipeline(
     const mergedSkippedSources = Array.from(skippedByUrl.values());
 
     // Merge identity warnings (deduplicate by type+title)
+    const detectorWarnings = toIdentityWarnings({ github, degree, linkGraph });
     const warningSeen = new Set(dossier.identityWarnings.map((w) => `${w.type}|${w.title}`));
     const mergedIdentityWarnings = [...dossier.identityWarnings];
-    for (const w of [...syndicationWarnings, ...twoActiveLivesWarnings]) {
+    for (const w of [...syndicationWarnings, ...twoActiveLivesWarnings, ...detectorWarnings]) {
       const key = `${w.type}|${w.title}`;
       if (!warningSeen.has(key)) {
         warningSeen.add(key);
@@ -317,7 +353,8 @@ export async function runVerificationPipeline(
       }
     }
 
-    const paidAuthorityDetected = dossier.paidAuthorityDetected || syndicationWarnings.length > 0;
+    const paidAuthorityDetected =
+      dossier.paidAuthorityDetected || syndicationWarnings.length > 0 || linkGraph.paidPrRisk;
 
     const mergedSummary = {
       ...dossier.summary,
