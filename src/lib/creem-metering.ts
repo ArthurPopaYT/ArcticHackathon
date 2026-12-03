@@ -22,21 +22,8 @@ import path from "path";
 /* Pricing & cost model                                                */
 /* ------------------------------------------------------------------ */
 
-export const PRICING = {
-  ONE_TIME_UNLOCK_CENTS: 499,
-  PRO_MONTHLY_CENTS: 2900,
-  PRO_CREDITS_PER_PERIOD: 15,
-  /** Creem: 3.9% + $0.40 per successful transaction. */
-  CREEM_FEE_BPS: 390,
-  CREEM_FEE_FIXED_CENTS: 40,
-  /** Keenable search/fetch + Claude per full scan (team estimate $0.20–0.25; we use the high end). */
-  COGS_PER_SCAN_CENTS: 25,
-} as const;
-
-/** Creem fee for one transaction, in cents. */
-export function creemFeeCents(priceCents: number): number {
-  return priceCents > 0 ? Math.round((priceCents * PRICING.CREEM_FEE_BPS) / 10_000) + PRICING.CREEM_FEE_FIXED_CENTS : 0;
-}
+import { PRICING, creemFeeCents } from "@/config/pricing";
+export { PRICING, creemFeeCents };
 
 export interface PlanEconomics {
   plan: "FREE_TEASER" | "ONE_TIME_UNLOCK" | "PRO_MONTHLY";

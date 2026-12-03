@@ -19,6 +19,7 @@ export const CLAUDE_PRICES: Record<string, { input: number; output: number }> = 
   "claude-sonnet-5": { input: 2, output: 10 },
   "claude-sonnet-5-5": { input: 2, output: 10 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5 },
+  "claude-haiku-4-5": { input: 1, output: 5 },
   "claude-opus-5-5": { input: 4, output: 20 },
 };
 
@@ -34,6 +35,8 @@ export interface ScanTelemetryParams {
   sourcesChecked: number;
   /** Defaults to process.env.CLAUDE_MODEL, then claude-sonnet-4-6. */
   claudeModel?: string;
+  /** Tokens per model actually used. When given, each model is priced at its own rate. */
+  claudeUsageByModel?: Record<string, { inputTokens: number; outputTokens: number }>;
   /** Defaults to $4.99 (the Creem one-time unlock). */
   priceUsd?: number;
 }
@@ -64,14 +67,23 @@ function round(n: number, digits: number): number {
 export function computeScanTelemetry(params: ScanTelemetryParams): ScanTelemetry {
   const envModel = typeof process !== "undefined" ? process.env.CLAUDE_MODEL : undefined;
   const claudeModel = params.claudeModel ?? envModel ?? DEFAULT_MODEL;
-  const prices = CLAUDE_PRICES[claudeModel] ?? CLAUDE_PRICES[DEFAULT_MODEL];
+  // API responses name dated snapshots ("claude-haiku-4-5-20251001"): price them as the base id.
+  const priceOf = (model: string) =>
+    CLAUDE_PRICES[model] ?? CLAUDE_PRICES[model.replace(/-\d{8}$/, "")] ?? CLAUDE_PRICES[DEFAULT_MODEL];
+  const prices = priceOf(claudeModel);
+  const perModel = Object.entries(params.claudeUsageByModel ?? {});
 
   const keenableCalls =
     nonNegative(params.keenableSearches) + nonNegative(params.keenableFetches) + nonNegative(params.timeMachineQueries);
   const keenableCostUsd = keenableCalls * KEENABLE_PRICE_PER_CALL_USD;
   const claudeCostUsd =
-    (nonNegative(params.claudeInputTokens) / 1_000_000) * prices.input +
-    (nonNegative(params.claudeOutputTokens) / 1_000_000) * prices.output;
+    perModel.length > 0
+      ? perModel.reduce((sum, [model, u]) => {
+          const p = priceOf(model);
+          return sum + (nonNegative(u.inputTokens) / 1_000_000) * p.input + (nonNegative(u.outputTokens) / 1_000_000) * p.output;
+        }, 0)
+      : (nonNegative(params.claudeInputTokens) / 1_000_000) * prices.input +
+        (nonNegative(params.claudeOutputTokens) / 1_000_000) * prices.output;
   const estimatedCostUsd = keenableCostUsd + claudeCostUsd;
 
   const priceUsd = params.priceUsd ?? UNLOCK_PRICE_USD;
@@ -95,7 +107,7 @@ export function computeScanTelemetry(params: ScanTelemetryParams): ScanTelemetry
     grossMarginPercent: round(grossMarginPercent, 1),
     durationSeconds: round(durationSeconds, 2),
     sourcesChecked: sources,
-    claudeModel,
+    claudeModel: perModel.length > 0 ? perModel.map(([m]) => m).join(" + ") : claudeModel,
     summary,
   };
 }

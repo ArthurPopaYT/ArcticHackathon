@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import CandidateCompareDemo from "@/components/CandidateCompareDemo";
 import { BRAND } from "@/config/brand";
+import { COGS_PER_SCAN_LABEL, grossMarginPct } from "@/config/pricing";
+
+const marginLabel = (priceUsd: number, scans: number) =>
+  `~${Math.round(grossMarginPct(priceUsd * 100, scans))}% gross margin`;
 
 type ExpandablePlan = "team" | "business";
 
@@ -21,7 +25,7 @@ const PLANS: Plan[] = [
     id: "pro",
     name: "Pro",
     price: "$29/mo",
-    quota: "15 verifications / mo · ~82% gross margin",
+    quota: `15 verifications / mo · ${marginLabel(29, 15)}`,
     features: [
       "Printable PDF dossiers",
       "EU AI Act Art. 14 Audit Certificate",
@@ -34,7 +38,7 @@ const PLANS: Plan[] = [
     id: "team",
     name: "Team",
     price: "$199/mo",
-    quota: "150 verifications / mo · ~82% gross margin",
+    quota: `150 verifications / mo · ${marginLabel(199, 150)}`,
     features: [
       "Everything in Pro",
       "Shared workspace dossier history",
@@ -47,7 +51,7 @@ const PLANS: Plan[] = [
     id: "business",
     name: "Business",
     price: "$999/mo",
-    quota: "1,000 verifications / mo · ~77% gross margin",
+    quota: `1,000 verifications / mo · ${marginLabel(999, 1000)}`,
     features: [
       "Everything in Team",
       "Unlimited seats",
@@ -133,8 +137,8 @@ export default function CompaniesPage() {
           Candidate verification for recruiting teams and VCs
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
-          Each dossier costs roughly{" "}
-          <span className="font-mono tabular-nums text-zinc-200">$0.19</span> in compute,
+          Each dossier costs at most about{" "}
+          <span className="font-mono tabular-nums text-zinc-200">{COGS_PER_SCAN_LABEL}</span> in compute,
           so plans are simple Creem metered subscriptions with predictable
           overage. Every report is built for human oversight under EU AI Act
           Art. 14, and NDA / private work is treated as neutral — zero penalty,

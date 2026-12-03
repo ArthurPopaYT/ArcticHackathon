@@ -24,11 +24,25 @@ import type { BuilderPlatformsResult } from "./social-forensics";
 export interface ClaudeUsage {
   inputTokens: number;
   outputTokens: number;
+  /** Tokens per model actually used (extraction runs on Haiku, the dossier on Sonnet; fallbacks differ). */
+  byModel?: Record<string, { inputTokens: number; outputTokens: number }>;
 }
 
-function addUsage(acc: ClaudeUsage, usage?: { input_tokens?: number | null; output_tokens?: number | null } | null): void {
-  acc.inputTokens += usage?.input_tokens ?? 0;
-  acc.outputTokens += usage?.output_tokens ?? 0;
+function addUsage(
+  acc: ClaudeUsage,
+  usage?: { input_tokens?: number | null; output_tokens?: number | null } | null,
+  model?: string
+): void {
+  const input = usage?.input_tokens ?? 0;
+  const output = usage?.output_tokens ?? 0;
+  acc.inputTokens += input;
+  acc.outputTokens += output;
+  if (model) {
+    if (!acc.byModel) acc.byModel = {};
+    const m = acc.byModel[model] ?? (acc.byModel[model] = { inputTokens: 0, outputTokens: 0 });
+    m.inputTokens += input;
+    m.outputTokens += output;
+  }
 }
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -110,7 +124,7 @@ export interface ExtractedClaimPlan {
   claims: ExtractedClaim[];
   searchQueries: SearchQueryPlan[];
   timeMachineChecks: TimeMachineCheckPlan[];
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: ClaudeUsage;
 }
 
 // ─── Dossier Evaluation Types ─────────────────────────────────────────────────
@@ -144,7 +158,7 @@ export interface DossierOutput {
   identityWarnings: IdentityWarning[];
   paidAuthorityDetected: boolean;
   summary: ScanSummary;
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: ClaudeUsage;
 }
 
 // ─── JSON Parser Helper ───────────────────────────────────────────────────────
@@ -236,7 +250,7 @@ async function parseJsonFromClaudeWithRepair(
   } catch {
     return null;
   }
-  if (usageAcc) addUsage(usageAcc, repairMsg.usage);
+  if (usageAcc) addUsage(usageAcc, repairMsg.usage, repairMsg.model);
 
   const repairText = repairMsg.content
     .filter((b) => b.type === "text")
@@ -310,7 +324,7 @@ Rules:
     .join("");
 
   const usage: ClaudeUsage = { inputTokens: 0, outputTokens: 0 };
-  addUsage(usage, response.usage);
+  addUsage(usage, response.usage, response.model);
 
   const parsed = await parseJsonFromClaudeWithRepair(rawText, "claim extraction plan", usage, response.stop_reason);
 
@@ -1061,7 +1075,7 @@ Return JSON matching exactly:
     .join("");
 
   const usage: ClaudeUsage = { inputTokens: 0, outputTokens: 0 };
-  addUsage(usage, response.usage);
+  addUsage(usage, response.usage, response.model);
 
   const parsed = await parseJsonFromClaudeWithRepair(rawText, "dossier evaluation", usage, response.stop_reason);
 

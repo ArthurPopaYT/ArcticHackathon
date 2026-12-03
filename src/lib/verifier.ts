@@ -104,6 +104,17 @@ function earliestYear(values: Array<string | undefined>): number | undefined {
   return years.length > 0 ? Math.min(...years) : undefined;
 }
 
+function mergeUsageByModel(
+  into: Record<string, { inputTokens: number; outputTokens: number }>,
+  from?: Record<string, { inputTokens: number; outputTokens: number }>
+): void {
+  for (const [model, u] of Object.entries(from ?? {})) {
+    const m = into[model] ?? (into[model] = { inputTokens: 0, outputTokens: 0 });
+    m.inputTokens += u.inputTokens;
+    m.outputTokens += u.outputTokens;
+  }
+}
+
 function makeEvent(stage: StreamStage, message: string, detail?: string): StreamEvent {
   return {
     id: randomUUID(),
@@ -156,6 +167,7 @@ export async function runVerificationPipeline(
   let timeMachineQueries = 0;
   let claudeInputTokens = 0;
   let claudeOutputTokens = 0;
+  const claudeUsageByModel: Record<string, { inputTokens: number; outputTokens: number }> = {};
   let validationFailed = false;
 
   function emitAndLog(stage: StreamStage, message: string, detail?: string): StreamEvent {
@@ -221,6 +233,7 @@ export async function runVerificationPipeline(
 
     claudeInputTokens += plan.usage?.inputTokens ?? 0;
     claudeOutputTokens += plan.usage?.outputTokens ?? 0;
+    mergeUsageByModel(claudeUsageByModel, plan.usage?.byModel);
 
     emitAndLog(
       "EXTRACT",
@@ -680,6 +693,7 @@ export async function runVerificationPipeline(
     });
     claudeInputTokens += dossier.usage?.inputTokens ?? 0;
     claudeOutputTokens += dossier.usage?.outputTokens ?? 0;
+    mergeUsageByModel(claudeUsageByModel, dossier.usage?.byModel);
 
     // An unparseable evaluation is an outage, not an empty dossier: let the catch
     // below serve the cached snapshot for demo presets instead of "0 claims".
@@ -772,6 +786,7 @@ export async function runVerificationPipeline(
       timeMachineQueries,
       claudeInputTokens,
       claudeOutputTokens,
+      claudeUsageByModel,
       durationMs: Date.now() - startedAt,
       sourcesChecked:
         fetchedPages.length +
