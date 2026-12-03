@@ -683,14 +683,22 @@ export default function FullDossier({ report }: { report: ScanReport }) {
       )}
 
       {/* Neutral Skips Audit Trail */}
-      {skippedSources.length > 0 && (
+      {(skippedSources.length > 0 || (summary.unrelatedResultsFiltered ?? 0) > 0) && (
         <div className="space-y-3">
           <h2 className="text-sm font-medium text-zinc-300">
             Neutral Skips Audit Trail
           </h2>
           <p className="text-xs text-zinc-500">
-            Sources below were skipped — neutral, zero penalty applied.
+            Sources below were skipped — neutral, zero penalty applied. Names of
+            other people are withheld (GDPR data minimisation).
           </p>
+          {(summary.unrelatedResultsFiltered ?? 0) > 0 && (
+            <p className="text-xs text-zinc-500">
+              {summary.unrelatedResultsFiltered} unrelated search result
+              {summary.unrelatedResultsFiltered === 1 ? "" : "s"} (no part of the
+              candidate&apos;s name) filtered out and not used.
+            </p>
+          )}
           <div className="space-y-2">
             {skippedSources.map((s, i) => (
               <div
@@ -710,14 +718,18 @@ export default function FullDossier({ report }: { report: ScanReport }) {
                     Neutral — zero penalty applied
                   </span>
                 </div>
-                <a
-                  href={s.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors"
-                >
-                  {s.title}
-                </a>
+                {s.reason === "LOGIN_GATED" ? (
+                  <a
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors"
+                  >
+                    {s.title}
+                  </a>
+                ) : (
+                  <p className="text-xs text-zinc-400">{s.title}</p>
+                )}
                 <p className="text-xs text-zinc-600 leading-relaxed">
                   {s.detail}
                 </p>

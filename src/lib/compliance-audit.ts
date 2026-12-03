@@ -119,7 +119,10 @@ export function buildEvidenceBundle(report: ScanReport): EvidenceBundleEntry[] {
     }
   }
   for (const s of report.skippedSources) {
-    entries.push({ kind: "SKIPPED", url: s.url.trim(), timestamp: "", claimId: "", label: s.reason });
+    // A namesake's URL usually carries that other person's name: keep only its hash
+    // (still tamper-evident, no third-party personal data in the exported JSON).
+    const url = s.reason === "AMBIGUOUS_NAMESAKE" ? `sha256:${sha256(s.url.trim())}` : s.url.trim();
+    entries.push({ kind: "SKIPPED", url, timestamp: "", claimId: "", label: s.reason });
   }
   // Sort + de-duplicate so the hash is independent of pipeline ordering.
   entries.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.claimId, b.claimId) || cmp(a.url, b.url) || cmp(a.timestamp, b.timestamp) || cmp(a.label, b.label));
@@ -265,7 +268,7 @@ export function generateComplianceCertificate(report: ScanReport, options: Certi
       automatedRejectScoreEmitted: autoScore,
       privateWorkPenalized: privatePenalized,
       finalDecisionByHuman: true,
-      publicSourcesOnly: entries.every((e) => /^https?:\/\//i.test(e.url)),
+      publicSourcesOnly: entries.every((e) => /^https?:\/\//i.test(e.url) || e.url.startsWith("sha256:")),
     },
     checks,
     valid: checks.every((c) => c.passed),
