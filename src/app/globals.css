@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #09090b;
+    color: #a1a1aa;
+    font-family: var(--font-inter, ui-sans-serif, system-ui, sans-serif);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #09090b;
+    min-height: 100vh;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono, ui-monospace, "SFMono-Regular", "Menlo", monospace);
+  }
+
+  /* Subtle dark scrollbars — Webkit */
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #3f3f46;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #52525b;
+  }
+
+  /* Firefox */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #3f3f46 transparent;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #09090b !important;
+    font-size: 11pt;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  a {
+    color: #09090b !important;
+    text-decoration: underline;
+  }
+
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Ensure content fills the page cleanly */
+  main {
+    padding: 0 !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    color: #09090b !important;
+    page-break-after: avoid;
+  }
+
+  p,
+  li {
+    color: #27272a !important;
+  }
+}

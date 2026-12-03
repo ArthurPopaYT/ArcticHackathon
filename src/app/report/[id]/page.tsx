@@ -1,0 +1,194 @@
+"use client";
+
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import TeaserSummary from "@/components/TeaserSummary";
+import FullDossier from "@/components/FullDossier";
+import AgentStream from "@/components/AgentStream";
+import type { TeaserReport, ScanReport } from "@/types/dossier";
+
+type AnyReport = TeaserReport | ScanReport;
+
+function isUnlocked(report: AnyReport): report is ScanReport {
+  return report.unlocked === true;
+}
+
+const MAX_POLL_ATTEMPTS = 12;
+const POLL_INTERVAL_MS = 1500;
+
+function ReportView() {
+  const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const id = params.id;
+  const checkoutId = searchParams.get("checkout_id") ?? undefined;
+  const checkoutSuccess = searchParams.get("checkout") === "success";
+
+  const [report, setReport] = useState<AnyReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const pollCount = useRef(0);
+  const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  async function fetchReport(signal?: AbortSignal): Promise<AnyReport> {
+    const qs = checkoutId
+      ? `?checkout_id=${encodeURIComponent(checkoutId)}`
+      : "";
+    const res = await fetch(`/api/report/${id}${qs}`, { signal });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(
+        (err as { error?: string })?.error ?? `HTTP ${res.status}`
+      );
+    }
+    return res.json() as Promise<AnyReport>;
+  }
+
+  // Initial load
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+
+    fetchReport(controller.signal)
+      .then((data) => {
+        setReport(data);
+        if (checkoutSuccess && !data.unlocked) {
+          pollCount.current = 0;
+          setConfirmingPayment(true);
+        }
+      })
+      .catch((err: Error) => {
+        if (err.name !== "AbortError") {
+          setError(err.message ?? "Failed to load report.");
+        }
+      })
+      .finally(() => setLoading(false));
+
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  // Payment confirmation polling
+  useEffect(() => {
+    if (!confirmingPayment) return;
+
+    pollTimer.current = setInterval(async () => {
+      pollCount.current += 1;
+
+      if (pollCount.current > MAX_POLL_ATTEMPTS) {
+        clearInterval(pollTimer.current!);
+        setConfirmingPayment(false);
+        return;
+      }
+
+      try {
+        const data = await fetchReport();
+        if (data.unlocked) {
+          clearInterval(pollTimer.current!);
+          setConfirmingPayment(false);
+          setReport(data);
+        }
+      } catch {
+        // Keep polling — transient failure
+      }
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      if (pollTimer.current) clearInterval(pollTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmingPayment]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-24">
+        <span className="text-sm text-zinc-500">Loading report…</span>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <div className="rounded-lg border border-rose-800/40 bg-rose-950/20 px-4 py-3">
+          <p className="text-xs text-rose-400">{error}</p>
+        </div>
+        <Link
+          href="/"
+          className="inline-block text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors"
+        >
+          ← Back to New Scan
+        </Link>
+      </div>
+    );
+  }
+
+  if (!report) return null;
+
+  return (
+    <div className="space-y-6">
+      {/* Payment confirmation status bar */}
+      {confirmingPayment && (
+        <div className="rounded-lg border border-zinc-700 bg-[#111113] px-4 py-3 flex items-center gap-3">
+          <span className="relative flex h-2 w-2 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-zinc-400 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-zinc-500" />
+          </span>
+          <span className="text-xs text-[#A1A1AA]">
+            Confirming Creem payment webhook…
+          </span>
+        </div>
+      )}
+
+      {/* Stream log (collapsed view for completed reports) */}
+      {report.streamLog.length > 0 && (
+        <details className="group">
+          <summary className="text-xs text-zinc-600 hover:text-zinc-400 cursor-pointer select-none transition-colors list-none flex items-center gap-1">
+            <span className="group-open:hidden">▶</span>
+            <span className="hidden group-open:inline">▼</span>
+            Agent log ({report.streamLog.length} steps)
+          </summary>
+          <div className="mt-2">
+            <AgentStream
+              events={report.streamLog}
+              isRunning={report.status === "RUNNING"}
+            />
+          </div>
+        </details>
+      )}
+
+      {/* Report body */}
+      {isUnlocked(report) ? (
+        <FullDossier report={report} />
+      ) : (
+        <TeaserSummary report={report} />
+      )}
+
+      <Link
+        href="/"
+        className="inline-block text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors"
+      >
+        ← Back to New Scan
+      </Link>
+    </div>
+  );
+}
+
+export default function ReportPage() {
+  return (
+    <main className="min-h-screen bg-[#09090B] text-[#FAFAFA]">
+      <div className="max-w-2xl mx-auto px-4 py-12">
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-24">
+              <span className="text-sm text-zinc-500">Loading…</span>
+            </div>
+          }
+        >
+          <ReportView />
+        </Suspense>
+      </div>
+    </main>
+  );
+}

@@ -1,8 +1,9 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import type { ScanReport, ScanInput } from "@/types/dossier";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = process.env.VERCEL ? path.join(os.tmpdir(), "verifyr-data") : path.join(process.cwd(), "data");
 const REPORTS_FILE = path.join(DATA_DIR, "reports.json");
 
 // Global singleton cache so Next.js hot reload doesn't lose in-memory state
@@ -90,6 +91,7 @@ export function createReport(id: string, input: ScanInput): ScanReport {
 }
 
 export function getReport(id: string): ScanReport | null {
+  if (!getCache().has(id)) loadFromDisk();
   return getCache().get(id) ?? null;
 }
 
@@ -110,6 +112,7 @@ export function unlockReport(
   plan: "ONE_TIME" | "PRO",
   checkoutOrEventId: string
 ): ScanReport | null {
+  if (!getCache().has(reportId)) loadFromDisk();
   const existing = getCache().get(reportId);
   if (!existing) return null;
   // Idempotent: skip if this checkout/event has already been applied

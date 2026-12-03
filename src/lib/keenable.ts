@@ -47,6 +47,15 @@ function omitUndefined(obj: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
 }
 
+// Fix 3: LinkedIn helper
+function isLinkedInUrl(rawUrl: string): boolean {
+  try {
+    return /(^|\.)linkedin\.com$/i.test(new URL(rawUrl).hostname);
+  } catch {
+    return /(^|\.)linkedin\.com/i.test(rawUrl);
+  }
+}
+
 export function normalizeSearchResults(payload: unknown): SearchResultItem[] {
   if (!payload || typeof payload !== "object") return [];
 
@@ -172,14 +181,24 @@ export async function timeMachineSearch(
       signal: AbortSignal.timeout(15000),
     });
 
+    // Fix 4: inspect body.code, body.reason, and body.error
     if (res.status === 403) {
       let body: unknown;
       try { body = await res.json(); } catch { body = {}; }
-      const reason = typeof body === "object" && body !== null
-        ? (body as Record<string, unknown>).reason ?? (body as Record<string, unknown>).error
-        : undefined;
-      const reasonStr = typeof reason === "string" ? reason.toLowerCase() : "";
-      if (reasonStr.includes("time_machine") || reasonStr.includes("not_enabled") || reasonStr.includes("disabled")) {
+      const b = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
+      if (typeof b.code === "string" && b.code === "time_machine_not_enabled") {
+        return { ok: false, enabled: false, reason: "TIME_MACHINE_NOT_ENABLED", results: [] };
+      }
+      const reasonStr = [b.code, b.reason, b.error]
+        .map(v => (typeof v === "string" ? v : ""))
+        .join(" ")
+        .toLowerCase();
+      if (
+        reasonStr.includes("time_machine") ||
+        reasonStr.includes("not_enabled") ||
+        reasonStr.includes("feature not enabled") ||
+        reasonStr.includes("disabled")
+      ) {
         return { ok: false, enabled: false, reason: "TIME_MACHINE_NOT_ENABLED", results: [] };
       }
       return { ok: false, reason: `HTTP_403`, results: [] };
@@ -214,17 +233,57 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
     const res = await fetch(`${BASE_URL}/v1/fetch`, {
       method: "POST",
       headers: keenableHeaders(apiKey),
-      body: JSON.stringify({ url }),
+      // Fix 1: send urls array
+      body: JSON.stringify({ urls: [url] }),
       signal: AbortSignal.timeout(15000),
     });
 
     if (res.ok) {
       const payload = await res.json() as Record<string, unknown>;
-      const title = typeof payload.title === "string" ? payload.title : "";
-      const content = typeof payload.content === "string" ? payload.content :
-                      typeof payload.text === "string" ? payload.text : "";
-      const statusCode = typeof payload.statusCode === "number" ? payload.statusCode :
-                         typeof payload.status_code === "number" ? payload.status_code : undefined;
+      // Fix 1: parse from results[0] or top-level
+      const first = Array.isArray(payload.results)
+        ? (payload.results[0] as Record<string, unknown> | undefined)
+        : payload;
+
+      // Fix 1: extract title and content with markdown/text fallbacks
+      const title = typeof first?.title === "string" ? first.title : "";
+      const content =
+        typeof first?.content === "string" ? first.content :
+        typeof first?.markdown === "string" ? first.markdown :
+        typeof first?.text === "string" ? first.text : "";
+      const statusCode =
+        typeof first?.statusCode === "number" ? first.statusCode :
+        typeof first?.status_code === "number" ? first.status_code : undefined;
+
+      // Fix 2: HTTP 200 with results[0].error (login-gated / paywalled)
+      if (first?.error) {
+        const errObj =
+          typeof first.error === "object" && first.error !== null
+            ? (first.error as Record<string, unknown>)
+            : {};
+        const errCode = typeof errObj.code === "string" ? errObj.code : undefined;
+        const errMsg = typeof errObj.message === "string" ? errObj.message : String(first.error);
+
+        if (
+          errCode === "target_paywalled" ||
+          /paywall|login|auth/i.test(String(errCode ?? "") + " " + String(errMsg ?? ""))
+        ) {
+          return {
+            ok: true,
+            loginGated: true,
+            url,
+            title: typeof first?.title === "string" ? first.title : "",
+            content: "",
+            statusCode: 403,
+            reason: errCode ?? "target_paywalled",
+          };
+        }
+
+        if (isLinkedInUrl(url)) {
+          return { ok: true, loginGated: true, url, title: "", content: "", reason: "LINKEDIN_AUTHWALL_SKIPPED" };
+        }
+        return { ok: false, loginGated: false, url, title: "", content: "", reason: String(errCode || errMsg || "FETCH_ERROR") };
+      }
 
       if (isLoginWall(title, content, statusCode)) {
         return { ok: true, loginGated: true, url, title, content: "", statusCode };
@@ -239,6 +298,11 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
     // 404 → fall through to direct fetch
   } catch {
     // Network error → fall through to direct fetch
+  }
+
+  // Fix 3: never scrape LinkedIn directly
+  if (isLinkedInUrl(url)) {
+    return { ok: true, loginGated: true, url, title: "", content: "", reason: "LINKEDIN_AUTHWALL_SKIPPED" };
   }
 
   // Fallback: direct fetch
@@ -266,43 +330,44 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
   }
 }
 
-const URL_PAID_PATTERNS: RegExp[] = [
-  /\/press-releases?\//i,
-  /\/sponsored\//i,
-  /\/partner-content\//i,
-  /\/brandvoice\//i,
-  /prnewswire\.com/i,
-  /globenewswire\.com/i,
-  /accesswire\.com/i,
-  /businesswire\.com/i,
-  /einpresswire\.com/i,
+// Fix 5: human-readable labels via { pattern, label } pairs
+const URL_PAID_PATTERNS: { pattern: RegExp; label: string }[] = [
+  { pattern: /\/press-releases?\//i, label: "URL: /press-releases/" },
+  { pattern: /\/sponsored\//i,       label: "URL: /sponsored/" },
+  { pattern: /\/partner-content\//i, label: "URL: /partner-content/" },
+  { pattern: /\/brandvoice\//i,      label: "URL: /brandvoice/" },
+  { pattern: /prnewswire\.com/i,     label: "Wire Domain: prnewswire.com" },
+  { pattern: /globenewswire\.com/i,  label: "Wire Domain: globenewswire.com" },
+  { pattern: /accesswire\.com/i,     label: "Wire Domain: accesswire.com" },
+  { pattern: /businesswire\.com/i,   label: "Wire Domain: businesswire.com" },
+  { pattern: /einpresswire\.com/i,   label: "Wire Domain: einpresswire.com" },
 ];
 
-const TEXT_PAID_PATTERNS: RegExp[] = [
-  /pr newswire/i,
-  /globenewswire/i,
-  /accesswire/i,
-  /business wire/i,
-  /sponsored content/i,
-  /paid post/i,
-  /partner content/i,
-  /brandvoice/i,
-  /paid distribution/i,
-  /press release distributed by/i,
-  /by\s+staff\b/i,
-  /by\s+contributor\b/i,
-  /newsroom staff/i,
+const TEXT_PAID_PATTERNS: { pattern: RegExp; label: string }[] = [
+  { pattern: /pr newswire/i,                 label: "Wire: PR Newswire" },
+  { pattern: /globenewswire/i,               label: "Wire: GlobeNewswire" },
+  { pattern: /accesswire/i,                  label: "Wire: Accesswire" },
+  { pattern: /business wire/i,               label: "Wire: Business Wire" },
+  { pattern: /sponsored content/i,           label: "Disclaimer: Sponsored Content" },
+  { pattern: /paid post/i,                   label: "Disclaimer: Paid Post" },
+  { pattern: /partner content/i,             label: "Disclaimer: Partner Content" },
+  { pattern: /brandvoice/i,                  label: "Disclaimer: BrandVoice" },
+  { pattern: /paid distribution/i,           label: "Disclaimer: Paid Distribution" },
+  { pattern: /press release distributed by/i, label: "Disclaimer: Press Release" },
+  { pattern: /by\s+staff\b/i,               label: "Ghost Byline: Staff" },
+  { pattern: /by\s+contributor\b/i,         label: "Ghost Byline: Contributor" },
+  { pattern: /newsroom staff/i,             label: "Ghost Byline: Newsroom Staff" },
 ];
 
 export function detectPaidPrSignals(url: string, content: string): string[] {
   const flags = new Set<string>();
 
-  for (const pattern of URL_PAID_PATTERNS) {
-    if (pattern.test(url)) flags.add(pattern.source);
+  for (const { pattern, label } of URL_PAID_PATTERNS) {
+    if (pattern.test(url)) flags.add(label);
   }
 
-  for (const pattern of TEXT_PAID_PATTERNS) {
-    if (pattern.test(content)) flags.add(pattern.source);
+  for (const { pattern, label } of TEXT_PAID_PATTERNS) {
+    if (pattern.test(content)) flags.add(label);
   }
 
   return Array.from(flags);
