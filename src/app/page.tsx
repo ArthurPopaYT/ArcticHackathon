@@ -8,6 +8,9 @@ import ForensicMissionControl from "@/components/ForensicMissionControl";
 import TeaserSummary from "@/components/TeaserSummary";
 import FullDossier from "@/components/FullDossier";
 import MethodologyPanel from "@/components/MethodologyPanel";
+import HowItWorksTimeline, {
+  type HowItWorksStep,
+} from "@/components/HowItWorksTimeline";
 import type {
   ScanInput,
   StreamEvent,
@@ -23,7 +26,7 @@ interface ConfigStatus {
 
 type AnyReport = TeaserReport | ScanReport;
 
-const HOW_IT_WORKS_STEPS: { title: string; body: string }[] = [
+const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
   {
     title: "Extract claims",
     body: "Splits a bio or LinkedIn PDF into single checkable claims with their dates.",
@@ -178,7 +181,7 @@ export default function HomePage() {
     <div className="max-w-5xl mx-auto px-5 py-10 space-y-8">
       {/* Setup banner */}
       {!bannerDismissed && missingCapabilities.length > 0 && (
-        <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 px-4 py-3 flex items-start justify-between gap-3">
+        <div className="rounded-xl border border-amber-800/40 bg-amber-950/20 px-4 py-3 flex items-start justify-between gap-3">
           <div className="space-y-0.5">
             <p className="text-xs font-medium text-amber-400">
               Setup incomplete
@@ -200,12 +203,15 @@ export default function HomePage() {
       {/* Hero: text on the canvas; the scan form below is the one primary action */}
       <section className="space-y-3 pt-2">
         <h1 className="max-w-2xl text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-          Check proof of work before you hire or invest
+          Big claims. Small receipts?
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
-          Cross-checks public commits, registries, historical snapshots and
-          paid PR claims against independent sources. Every verdict cites a
-          receipt; a human makes the call.
+          LinkedIn is full of impressive titles and extraordinary claims. We
+          check the evidence behind them — from GitHub commits to company
+          records and historical web archives.
+        </p>
+        <p className="max-w-2xl text-sm text-zinc-300">
+          No witch hunts. No black-box judgments. Just receipts.
         </p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
           <Link
@@ -214,20 +220,20 @@ export default function HomePage() {
           >
             Individuals
           </Link>
-          <span className="font-mono tabular-nums">{BRAND.unlockPriceLabel} per dossier</span>
-          <span aria-hidden="true" className="text-zinc-700">·</span>
+          <span className="font-mono tabular-nums">{BRAND.unlockPriceLabel} per report</span>
+          <span aria-hidden="true" className="px-1 text-zinc-700">|</span>
           <Link
             href="/companies"
             className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-100 hover:decoration-zinc-400 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
           >
-            Companies and VCs
+            Recruiters &amp; VCs
           </Link>
-          <span className="font-mono tabular-nums">from {BRAND.proPriceLabel}</span>
+          <span className="font-mono tabular-nums">{BRAND.proPriceLabel}</span>
         </p>
       </section>
 
       {/* Scan Form */}
-      <div className="rounded-lg border border-zinc-800 bg-[#111113] p-5">
+      <div className="rounded-2xl border border-zinc-800 bg-[#111113] p-5 sm:p-6">
         <ScanForm onSubmit={handleScan} isScanning={isScanning} />
       </div>
 
@@ -236,7 +242,7 @@ export default function HomePage() {
 
       {/* Error state */}
       {scanError && (
-        <div className="rounded-lg border border-rose-800/40 bg-rose-950/20 px-4 py-3">
+        <div className="rounded-xl border border-rose-800/40 bg-rose-950/20 px-4 py-3">
           <p className="text-xs text-rose-400">{scanError}</p>
         </div>
       )}
@@ -297,33 +303,7 @@ export default function HomePage() {
       )}
 
       {/* How it works — kept below results so a live scan is never pushed down */}
-      <section
-        id="how-it-works"
-        aria-labelledby="how-it-works-title"
-        className="pt-4 border-t border-zinc-800/80 space-y-4 scroll-mt-20"
-      >
-        <h2
-          id="how-it-works-title"
-          className="text-sm font-semibold tracking-tight text-zinc-100"
-        >
-          How {BRAND.name} works
-        </h2>
-        <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
-          {HOW_IT_WORKS_STEPS.map((step, i) => (
-            <li key={step.title} className="space-y-1.5">
-              <p className="text-xs font-medium text-zinc-200">
-                <span className="mr-2 font-mono tabular-nums text-zinc-500">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                {step.title}
-              </p>
-              <p className="text-xs leading-relaxed text-zinc-400">
-                {step.body}
-              </p>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <HowItWorksTimeline brandName={BRAND.name} steps={HOW_IT_WORKS_STEPS} />
     </div>
   );
 }
