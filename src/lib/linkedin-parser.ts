@@ -65,6 +65,10 @@ const DATE_LINE = new RegExp(
 const DURATION_LINE = /^(?:less than a year|\d+\s+years?(?:\s+\d+\s+months?)?|\d+\s+months?)$/i;
 const PAGE_LINE = /^page\s+\d+\s+of\s+\d+$/i;
 const LOCATION_LIKE = /,|\b(area|remote|finland|metropolitan|region|united states|uk|germany|sweden|helsinki|espoo)\b/i;
+// A location line that is only a country or city ("Singapore", "Vietnam"). Whole-line match,
+// so a company such as "Singapore Airlines" is never mistaken for a location.
+const PLACE_ONLY =
+  /^(singapore|vietnam|viet nam|india|china|japan|south korea|korea|taiwan|hong kong|thailand|malaysia|indonesia|philippines|australia|new zealand|canada|mexico|brazil|argentina|chile|colombia|france|spain|portugal|italy|netherlands|belgium|switzerland|austria|ireland|united kingdom|england|scotland|norway|denmark|iceland|estonia|latvia|lithuania|poland|czechia|czech republic|slovakia|hungary|romania|bulgaria|greece|turkey|ukraine|israel|united arab emirates|saudi arabia|qatar|egypt|nigeria|kenya|south africa|london|paris|berlin|munich|amsterdam|stockholm|oslo|copenhagen|tallinn|dublin|zurich|tokyo|seoul|beijing|shanghai|hanoi|ho chi minh city|bangalore|dubai|new york|san francisco|toronto)$/i;
 
 const MOOC_PATTERN =
   /\b(cs50x?|cs50p|cs50ai|coursera|edx|harvardx|mitx|udemy|udacity|nanodegree|bootcamp|boot camp|mooc|online course|certificate|certification|google career certificate|freecodecamp|codecademy|datacamp|le wagon|ironhack)\b/i;
@@ -213,7 +217,7 @@ export function parseLinkedInPdfText(rawText: string): ParsedLinkedInPdf {
     const a = lines[firstMain - 3];
     const b = lines[firstMain - 2];
     const c = lines[firstMain - 1];
-    if (c && LOCATION_LIKE.test(c) && firstMain >= 3 && !SIDEBAR_HEADERS.has((a ?? "").toLowerCase())) {
+    if (c && (LOCATION_LIKE.test(c) || PLACE_ONLY.test(c)) && firstMain >= 3 && !SIDEBAR_HEADERS.has((a ?? "").toLowerCase())) {
       name = a;
       headline = b;
       location = c;
@@ -256,4 +260,63 @@ export function parseLinkedInPdfText(rawText: string): ParsedLinkedInPdf {
     extractedUrls,
     certInEducationRisk: detectCertInEducation(educations),
   };
+}
+
+const URL_LABEL = /^\((?:LinkedIn|Company|Personal|Portfolio|Blog|Other|RSS Feed)\)$/i;
+const EDU_DEGREE_LINE = /·\s*\(|\(\s*(?:[A-Z][a-z]+ )?\d{4}\s*[-–]/;
+
+/**
+ * Readable version of a LinkedIn PDF's text for the Bio box. Only page footers are
+ * dropped; everything else stays (sidebar honors and skills are claims too):
+ * wrapped URLs and their "(Company)" labels are re-joined, soft-wrapped sentences
+ * are joined, and a blank line separates sections, the profile header, jobs and schools.
+ */
+export function cleanLinkedInText(rawText: string): string {
+  const allHeaders = new Set([...Array.from(SIDEBAR_HEADERS), ...Array.from(MAIN_HEADERS)]);
+  const isHeader = (l: string) => allHeaders.has(l.toLowerCase());
+  const isStructural = (l: string) => isHeader(l) || DATE_LINE.test(l) || DURATION_LINE.test(l);
+
+  const raw = cleanLines(rawText);
+  // Line j opens a new entry: a role or company (a date line follows), a school or a degree line, or a URL.
+  const opensEntry = (j: number) =>
+    DATE_LINE.test(raw[j + 1] ?? "") ||
+    DATE_LINE.test(raw[j + 2] ?? "") ||
+    EDU_DEGREE_LINE.test(raw[j]) ||
+    EDU_DEGREE_LINE.test(raw[j + 1] ?? "") ||
+    /^(?:www\.|https?:\/\/)/i.test(raw[j]);
+
+  const lines: string[] = [];
+  for (let j = 0; j < raw.length; j++) {
+    const l = raw[j];
+    const prev = lines[lines.length - 1];
+    if (prev && URL_LABEL.test(l)) {
+      lines[lines.length - 1] = `${prev} ${l}`;
+    } else if (
+      prev &&
+      prev.length >= 55 &&
+      !/[.!?:;)]$/.test(prev) &&
+      !isStructural(prev) &&
+      !isStructural(l) &&
+      !opensEntry(j)
+    ) {
+      lines[lines.length - 1] = `${prev} ${l}`; // sentence wrapped by the PDF column
+    } else {
+      lines.push(l);
+    }
+  }
+
+  const name = parseLinkedInPdfText(rawText).name;
+  const nameIdx = name ? lines.indexOf(name) : -1;
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    const prev = lines[i - 1] ?? "";
+    const startsBlock =
+      isHeader(l) ||
+      i === nameIdx ||
+      (DATE_LINE.test(lines[i + 2] ?? "") && !isStructural(l) && !isHeader(prev)) ||
+      (EDU_DEGREE_LINE.test(lines[i + 1] ?? "") && !EDU_DEGREE_LINE.test(l) && !isHeader(prev));
+    if (startsBlock && out.length > 0 && out[out.length - 1] !== "") out.push("");
+    out.push(l);
+  });
+  return out.join("\n").trim();
 }
