@@ -486,9 +486,11 @@ export default function ForensicMissionControl({
                   <stop offset="0%" stopColor="#10b981" stopOpacity="0.18" />
                   <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
                 </radialGradient>
-                <linearGradient id="fmc-sweep" x1="0" y1="0" x2="1" y2="0">
+                {/* Fades from the trailing edge (top) to the leading edge (bottom),
+                    so the clockwise sweep reads like a radar beam with a tail. */}
+                <linearGradient id="fmc-sweep" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#10b981" stopOpacity="0" />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.16" />
+                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.28" />
                 </linearGradient>
               </defs>
 
@@ -508,6 +510,17 @@ export default function ForensicMissionControl({
                       HUB.x + R_OUTER * Math.cos(-Math.PI / 4)
                     } ${HUB.y + R_OUTER * Math.sin(-Math.PI / 4)} Z`}
                     fill="url(#fmc-sweep)"
+                  />
+                  {/* Leading edge of the beam */}
+                  <line
+                    x1={HUB.x}
+                    y1={HUB.y}
+                    x2={HUB.x + R_OUTER}
+                    y2={HUB.y}
+                    stroke="#10b981"
+                    strokeOpacity="0.6"
+                    strokeWidth="1.25"
+                    strokeLinecap="round"
                   />
                 </g>
               )}
