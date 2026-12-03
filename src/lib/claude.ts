@@ -921,7 +921,7 @@ export async function evaluateEvidenceAndBuildDossier(params: {
         loginGated: p.loginGated,
         statusCode: p.statusCode,
         paidPrFlags: p.paidPrFlags,
-        contentExcerpt: p.loginGated ? "" : p.content.slice(0, 1500),
+        contentExcerpt: p.loginGated ? "" : p.content.slice(0, 1100),
       })),
       timeMachineResults: timeMachineResults.map((t) => ({
         claimId: t.claimId,
@@ -937,9 +937,7 @@ export async function evaluateEvidenceAndBuildDossier(params: {
         resultCount: t.results.length,
         topResults: t.results.slice(0, 3).map((r) => ({ url: r.url, title: r.title, snippet: r.snippet.slice(0, 200) })),
       })),
-    },
-    null,
-    2
+    }
   );
 
   const systemPrompt = `You are a strict credential verification analyst. Evaluate all provided evidence and return ONLY valid JSON — no markdown, no explanation.

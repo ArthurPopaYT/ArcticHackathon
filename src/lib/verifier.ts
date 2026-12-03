@@ -114,6 +114,16 @@ function makeEvent(stage: StreamStage, message: string, detail?: string): Stream
   };
 }
 
+/**
+ * Marks a promise that is started early and awaited later as handled, so a rejection
+ * while other stages are still running never surfaces as an unhandledRejection.
+ * The returned promise is the original: awaiting / allSettled still sees the rejection.
+ */
+function background<T>(p: Promise<T>): Promise<T> {
+  p.catch(() => {});
+  return p;
+}
+
 async function withBoundedConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -168,21 +178,23 @@ export async function runVerificationPipeline(
 
     emitAndLog("INIT", "Input validated.", `Subject: ${input.name}`);
 
-    // ── Detector: GitHub ──────────────────────────────────────────────────────
+    // ── Wave 1: input-only detectors + registries overlap with claim extraction ──
     const ghTarget =
       input.githubUrl?.trim() ||
       (input.anchorUrl && /github\.com/i.test(input.anchorUrl)
         ? input.anchorUrl
         : (input.handle ?? ""));
-    const github = await inspectGitHubProfile(ghTarget);
-    if (github.status === "ok") {
-      emitAndLog(
-        "INIT",
-        `GitHub: @${github.username} (${github.originalReposCount} original / ${github.forkedReposCount} forked)`
-      );
-    } else {
-      emitAndLog("INIT", `GitHub: ${github.status}`, github.note);
-    }
+    const companyQuery = input.companyOrOrg?.trim();
+
+    const githubPromise = inspectGitHubProfile(ghTarget);
+    // Background registry receipts — never fatal; collected via allSettled before VERIFY.
+    const arxivPromise = background(checkArxivAuthor(input.name, 5, 8000));
+    const prhPromise = background(
+      companyQuery ? checkFinnishPrhCompany(companyQuery, { timeoutMs: 6000 }) : Promise.resolve(undefined)
+    );
+    const secPromise = background(
+      companyQuery ? checkSecEdgarEntity(companyQuery, { timeoutMs: 6000 }) : Promise.resolve(undefined)
+    );
 
     // ── Detector: Degree inflation ────────────────────────────────────────────
     const degree = detectDegreeInflation(
@@ -192,10 +204,21 @@ export async function runVerificationPipeline(
       emitAndLog("VERIFY", "Degree inflation pattern detected", degree.warningDetail);
     }
 
-    // ── Step 2: EXTRACT ───────────────────────────────────────────────────────
+    // ── Step 2: EXTRACT (overlapped with GitHub detector) ─────────────────────
     emitAndLog("EXTRACT", "Extracting claims and building search plan…");
 
-    const plan = await extractClaimsAndPlan(input);
+    const [github, plan] = await Promise.all([githubPromise, extractClaimsAndPlan(input)]);
+
+    // ── Detector: GitHub ──────────────────────────────────────────────────────
+    if (github.status === "ok") {
+      emitAndLog(
+        "INIT",
+        `GitHub: @${github.username} (${github.originalReposCount} original / ${github.forkedReposCount} forked)`
+      );
+    } else {
+      emitAndLog("INIT", `GitHub: ${github.status}`, github.note);
+    }
+
     claudeInputTokens += plan.usage?.inputTokens ?? 0;
     claudeOutputTokens += plan.usage?.outputTokens ?? 0;
 
@@ -204,7 +227,7 @@ export async function runVerificationPipeline(
       `Extracted ${plan.claims.length} claims, ${plan.searchQueries.length} search queries, ${plan.timeMachineChecks.length} time machine checks.`
     );
 
-    // ── Registry receipts (RDAP / arXiv / npm+PyPI) — run in background, never fatal ──
+    // ── Wave 2: plan-dependent registries (RDAP / npm+PyPI / Wayback / forensics) — background, never fatal ──
     const registryDomain = pickRegistryDomain([
       input.anchorUrl,
       ...plan.timeMachineChecks.map((c) => c.target),
@@ -219,40 +242,92 @@ export async function runVerificationPipeline(
       new Set(extractProjectTerms(input).map((t) => t.toLowerCase()))
     ).slice(0, 4);
 
-    const registryPromise = Promise.allSettled([
+    const domainPromise = background(
       registryDomain
         ? checkDomainRegistrationRdap(registryDomain, claimedStartYear)
-        : Promise.resolve(undefined),
-      checkArxivAuthor(input.name, 5, 12000),
+        : Promise.resolve(undefined)
+    );
+    const packagesPromise = background(
       packageCandidates.length > 0
         ? checkPackageRegistries(packageCandidates, input.handle || input.name)
-        : Promise.resolve(undefined),
-    ]);
-
-    // ── Corporate registries + public forensics — background, never fatal ────
-    const companyQuery = input.companyOrOrg?.trim();
-    const forensicsPromise = Promise.allSettled([
-      companyQuery
-        ? checkFinnishPrhCompany(companyQuery, { timeoutMs: 8000 })
-        : Promise.resolve(undefined),
-      companyQuery
-        ? checkSecEdgarEntity(companyQuery, { timeoutMs: 8000 })
-        : Promise.resolve(undefined),
+        : Promise.resolve(undefined)
+    );
+    const waybackPromise = background(
       registryDomain
-        ? checkWaybackFirstCapture(registryDomain, { timeoutMs: 8000, claimedStartYear })
-        : Promise.resolve(undefined),
+        ? checkWaybackFirstCapture(registryDomain, { timeoutMs: 6000, claimedStartYear })
+        : Promise.resolve(undefined)
+    );
+    const commitPromise = background(
       github.found && github.username
         ? inspectCommitForensics(github.username)
-        : Promise.resolve(undefined),
-      inspectBuilderPlatforms(input.name, github.username ?? input.handle),
-    ]);
+        : Promise.resolve(undefined)
+    );
+    const socialPromise = background(inspectBuilderPlatforms(input.name, github.username ?? input.handle));
+
+    // ── Step 4: TIME_MACHINE — runs concurrently with SEARCH + FETCH ──────────
+    let timeMachinePromise: Promise<TimeMachineRecord[]>;
+    if (plan.timeMachineChecks.length > 0) {
+      emitAndLog("TIME_MACHINE", `Running ${plan.timeMachineChecks.length} historical checks…`);
+
+      timeMachinePromise = background(
+        withBoundedConcurrency(plan.timeMachineChecks, 4, async (check): Promise<TimeMachineRecord> => {
+          emitAndLog(
+            "TIME_MACHINE",
+            `Checking "${check.target}" as of ${check.asOfIso} for claim ${check.claimId}…`
+          );
+
+          const yearMatch = (check.claimedDate || check.asOfIso || "").match(/\b(19\d{2}|20\d{2})\b/);
+          const checkStartYear = yearMatch ? parseInt(yearMatch[1], 10) : 2022;
+
+          const audit = await runMultiPointTimeMachineAudit(
+            check.target || check.query,
+            checkStartYear,
+            process.env.KEENABLE_API_KEY ?? "",
+            { subjectName: input.name, timeoutMs: 8000 }
+          );
+          timeMachineQueries += audit.snapshots.filter((s) => !s.error).length;
+
+          const record: TimeMachineRecord = {
+            claimId: check.claimId,
+            target: check.target,
+            claimedDate: check.claimedDate,
+            asOfIso: check.asOfIso,
+            ok: audit.verdict !== "UNAVAILABLE",
+            enabled: audit.snapshots.some((s) => s.error === "TIME_MACHINE_NOT_ENABLED") ? false : true,
+            verdict: audit.verdict,
+            auditSummary: audit.summary,
+            snapshots: audit.snapshots.map((s) => ({
+              asOfIso: s.asOfIso,
+              foundInIndex: s.foundInIndex,
+              title: s.title,
+              url: s.url,
+              error: s.error,
+            })),
+            results: audit.snapshots
+              .filter((s) => s.foundInIndex && s.url)
+              .map((s) => ({
+                url: s.url!,
+                title: s.title ?? check.target,
+                snippet: s.snippet ?? "",
+                capturedAt: s.acquiredAt ?? s.asOfIso,
+              })) as SearchResultItem[],
+          };
+
+          emitAndLog("TIME_MACHINE", `${check.target}: ${audit.verdict}`, audit.summary);
+          return record;
+        })
+      );
+    } else {
+      emitAndLog("TIME_MACHINE", "No historical checks required.");
+      timeMachinePromise = Promise.resolve([]);
+    }
 
     // ── Step 3: SEARCH ────────────────────────────────────────────────────────
-    emitAndLog("SEARCH", `Running ${plan.searchQueries.length} Keenable searches (max 3 concurrent)…`);
+    emitAndLog("SEARCH", `Running ${plan.searchQueries.length} Keenable searches (max 6 concurrent)…`);
 
     const searchResults: Array<{ query: string; results: SearchResultItem[] }> = [];
 
-    await withBoundedConcurrency(plan.searchQueries, 3, async (sq) => {
+    await withBoundedConcurrency(plan.searchQueries, 6, async (sq) => {
       emitAndLog("SEARCH", `Searching: ${sq.query}`);
       keenableSearches++;
       const res = await searchWeb(sq.query, { maxResults: 8 });
@@ -304,62 +379,6 @@ export async function runVerificationPipeline(
 
     emitAndLog("SEARCH", `URL partition: ${linkedUrls.length} linked, ${deterministicSkipped.length} ambiguous/skipped.`);
 
-    // ── Step 4: TIME_MACHINE ──────────────────────────────────────────────────
-    const timeMachineResults: TimeMachineRecord[] = [];
-
-    if (plan.timeMachineChecks.length > 0) {
-      emitAndLog("TIME_MACHINE", `Running ${plan.timeMachineChecks.length} historical checks…`);
-
-      for (const check of plan.timeMachineChecks) {
-        emitAndLog(
-          "TIME_MACHINE",
-          `Checking "${check.target}" as of ${check.asOfIso} for claim ${check.claimId}…`
-        );
-
-        const yearMatch = (check.claimedDate || check.asOfIso || "").match(/\b(19\d{2}|20\d{2})\b/);
-        const claimedStartYear = yearMatch ? parseInt(yearMatch[1], 10) : 2022;
-
-        const audit = await runMultiPointTimeMachineAudit(
-          check.target || check.query,
-          claimedStartYear,
-          process.env.KEENABLE_API_KEY ?? "",
-          { subjectName: input.name }
-        );
-        timeMachineQueries += audit.snapshots.filter((s) => !s.error).length;
-
-        const record: TimeMachineRecord = {
-          claimId: check.claimId,
-          target: check.target,
-          claimedDate: check.claimedDate,
-          asOfIso: check.asOfIso,
-          ok: audit.verdict !== "UNAVAILABLE",
-          enabled: audit.snapshots.some((s) => s.error === "TIME_MACHINE_NOT_ENABLED") ? false : true,
-          verdict: audit.verdict,
-          auditSummary: audit.summary,
-          snapshots: audit.snapshots.map((s) => ({
-            asOfIso: s.asOfIso,
-            foundInIndex: s.foundInIndex,
-            title: s.title,
-            url: s.url,
-            error: s.error,
-          })),
-          results: audit.snapshots
-            .filter((s) => s.foundInIndex && s.url)
-            .map((s) => ({
-              url: s.url!,
-              title: s.title ?? check.target,
-              snippet: s.snippet ?? "",
-              capturedAt: s.acquiredAt ?? s.asOfIso,
-            })) as SearchResultItem[],
-        };
-        timeMachineResults.push(record);
-
-        emitAndLog("TIME_MACHINE", `${check.target}: ${audit.verdict}`, audit.summary);
-      }
-    } else {
-      emitAndLog("TIME_MACHINE", "No historical checks required.");
-    }
-
     // ── Step 5: FETCH ─────────────────────────────────────────────────────────
     // Build URL list: anchorUrl always first, LINKED URLs next, non-linked only if < 3 linked
     const urlSet = new Set<string>();
@@ -382,7 +401,7 @@ export async function runVerificationPipeline(
 
     const fetchedPages: FetchedPageRecord[] = [];
 
-    await withBoundedConcurrency(urlsToFetch, 3, async (url) => {
+    await withBoundedConcurrency(urlsToFetch, 6, async (url) => {
       emitAndLog("FETCH", `Fetching: ${url}`);
       keenableFetches++;
       const res = await fetchPage(url);
@@ -482,8 +501,29 @@ export async function runVerificationPipeline(
       emitAndLog("VERIFY", "Link graph flags detected", linkGraph.notes.join(" "));
     }
 
+    // ── Collect background work: TIME_MACHINE + registries + forensics ────────
+    const timeMachineResults: TimeMachineRecord[] = await timeMachinePromise;
+    const [
+      domainSettled,
+      arxivSettled,
+      packagesSettled,
+      prhSettled,
+      secSettled,
+      waybackSettled,
+      commitSettled,
+      socialSettled,
+    ] = await Promise.allSettled([
+      domainPromise,
+      arxivPromise,
+      packagesPromise,
+      prhPromise,
+      secPromise,
+      waybackPromise,
+      commitPromise,
+      socialPromise,
+    ]);
+
     // ── Registry receipts: collect results ────────────────────────────────────
-    const [domainSettled, arxivSettled, packagesSettled] = await registryPromise;
     const domainResult: DomainRegistrationResult | undefined =
       domainSettled.status === "fulfilled" ? domainSettled.value : undefined;
     const arxivResult: ArxivAuthorResult | undefined =
@@ -540,7 +580,6 @@ export async function runVerificationPipeline(
     };
 
     // ── Corporate registries + forensics: collect results ────────────────────
-    const [prhSettled, secSettled, waybackSettled, commitSettled, socialSettled] = await forensicsPromise;
     const prhResult: PrhCompanyResult | undefined =
       prhSettled.status === "fulfilled" ? prhSettled.value : undefined;
     const secResult: SecEdgarResult | undefined =

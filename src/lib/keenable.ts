@@ -150,7 +150,7 @@ export async function searchWeb(
       method: "POST",
       headers: keenableHeaders(apiKey),
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) {
       return { ok: false, reason: `HTTP_${res.status}`, results: [] };
@@ -228,6 +228,11 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
     return { ok: false, loginGated: false, url, title: "", content: "", reason: "KEENABLE_API_KEY_MISSING" };
   }
 
+  // LinkedIn is always authwalled: skip before spending a network round-trip on it.
+  if (isLinkedInUrl(url)) {
+    return { ok: true, loginGated: true, url, title: "", content: "", statusCode: 403, reason: "LINKEDIN_AUTHWALL_SKIPPED" };
+  }
+
   // Try Keenable /v1/fetch first
   try {
     const res = await fetch(`${BASE_URL}/v1/fetch`, {
@@ -235,7 +240,7 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
       headers: keenableHeaders(apiKey),
       // Fix 1: send urls array
       body: JSON.stringify({ urls: [url] }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(9000),
     });
 
     if (res.ok) {
@@ -309,7 +314,7 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
   try {
     const res = await fetch(url, {
       headers: { "User-Agent": "VerifyrBot/1.0" },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(5000),
     });
 
     const statusCode = res.status;
