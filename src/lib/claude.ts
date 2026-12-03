@@ -122,44 +122,94 @@ export interface DossierOutput {
 
 // ─── JSON Parser Helper ───────────────────────────────────────────────────────
 
-function parseJsonFromClaude(raw: string): unknown {
-  // Strip markdown code fences
-  let cleaned = raw.replace(/^```(?:json)?\s*/m, "").replace(/\s*```\s*$/m, "").trim();
+/** Escape literal \r, \n, \t that appear inside JSON string literals. */
+function escapeControlCharsInStrings(s: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of s) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        out += ch;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        out += ch;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        out += ch;
+        continue;
+      }
+      if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else out += ch;
+    } else {
+      if (ch === '"') inString = true;
+      out += ch;
+    }
+  }
+  return out;
+}
 
-  // Extract first {...} block
+function parseJsonFromClaude(raw: string): unknown {
+  // Strip markdown code fences anywhere in the text
+  let cleaned = (raw ?? "").replace(/```(?:json|JSON)?/g, "").trim();
+
+  // Extract first { ... last } block
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
-  if (start !== -1 && end !== -1 && end > start) {
-    cleaned = cleaned.slice(start, end + 1);
-  }
+  if (start === -1 || end === -1 || end <= start) return null;
+  cleaned = cleaned.slice(start, end + 1);
 
   try {
     return JSON.parse(cleaned);
   } catch {
-    return null;
+    // Second pass: escape raw control chars inside strings and drop trailing commas
+    try {
+      const repaired = escapeControlCharsInStrings(cleaned).replace(/,\s*([}\]])/g, "$1");
+      return JSON.parse(repaired);
+    } catch {
+      return null;
+    }
   }
 }
 
 async function parseJsonFromClaudeWithRepair(
   raw: string,
   repairContext: string,
-  usageAcc?: ClaudeUsage
+  usageAcc?: ClaudeUsage,
+  stopReason?: string | null
 ): Promise<unknown> {
   const first = parseJsonFromClaude(raw);
   if (first !== null) return first;
 
+  const truncationNote =
+    stopReason === "max_tokens"
+      ? "\n\nThe JSON response was truncated at max_tokens. Return a COMPLETE, concise valid JSON object matching the schema (keep snippets <= 150 chars and max 3 evidence items per claim)."
+      : "";
+
   // Retry with repair prompt
-  const repairMsg = await client.messages.create({
-    model: CLAUDE_MODEL,
-    max_tokens: 4096,
-    messages: [
-      {
-        role: "user",
-        content:
-          `The following JSON is malformed. Please return ONLY valid JSON with no explanation, no markdown fences, no extra text.\n\nContext: ${repairContext}\n\nMalformed JSON:\n${raw}`,
-      },
-    ],
-  });
+  let repairMsg: Anthropic.Message;
+  try {
+    repairMsg = await client.messages.create({
+      model: CLAUDE_MODEL,
+      max_tokens: 16384,
+      messages: [
+        {
+          role: "user",
+          content:
+            `The following JSON is malformed. Please return ONLY valid JSON with no explanation, no markdown fences, no extra text.${truncationNote}\n\nContext: ${repairContext}\n\nMalformed JSON:\n${raw}`,
+        },
+      ],
+    });
+  } catch {
+    return null;
+  }
   if (usageAcc) addUsage(usageAcc, repairMsg.usage);
 
   const repairText = repairMsg.content
@@ -232,20 +282,426 @@ Rules:
   const usage: ClaudeUsage = { inputTokens: 0, outputTokens: 0 };
   addUsage(usage, response.usage);
 
-  const parsed = await parseJsonFromClaudeWithRepair(rawText, "claim extraction plan", usage);
+  const parsed = await parseJsonFromClaudeWithRepair(rawText, "claim extraction plan", usage, response.stop_reason);
 
-  if (!parsed || typeof parsed !== "object") {
-    return { claims: [], searchQueries: [], timeMachineChecks: [], usage };
+  const p = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  let claims: ExtractedClaim[] = Array.isArray(p.claims) ? (p.claims as ExtractedClaim[]) : [];
+  let searchQueries: SearchQueryPlan[] = Array.isArray(p.searchQueries) ? (p.searchQueries as SearchQueryPlan[]) : [];
+  const timeMachineChecks: TimeMachineCheckPlan[] = Array.isArray(p.timeMachineChecks)
+    ? (p.timeMachineChecks as TimeMachineCheckPlan[])
+    : [];
+
+  const hasAnchors = !!(input.bioText?.trim() || input.pdfText?.trim() || input.companyOrOrg?.trim() || input.anchorUrl?.trim());
+  if (claims.length === 0 && hasAnchors) {
+    claims = synthesizeClaimsFromInput(input, 4);
+    if (searchQueries.length === 0) searchQueries = buildFallbackSearchQueries(input);
   }
 
-  const p = parsed as Record<string, unknown>;
+  return { claims, searchQueries, timeMachineChecks, usage };
+}
+
+// ─── Deterministic Fallback Helpers ───────────────────────────────────────────
+
+function guessCategory(text: string): ClaimCategory {
+  const t = text.toLowerCase();
+  if (/\b(founded|co-?founder|founder|startup|launched|ceo)\b/.test(t)) return "STARTUP";
+  if (/\b(university|degree|bachelor|master|phd|b\.?sc|m\.?sc|studied|graduated|college|cs50|harvardx|mitx)\b/.test(t)) return "EDUCATION";
+  if (/\b(open[- ]source|github|npm|pypi|maintainer|contributor|repo(sitory)?)\b/.test(t)) return "OPEN_SOURCE";
+  if (/\b(award|winner|won|prize|hackathon|finalist|30 under 30)\b/.test(t)) return "AWARD";
+  if (/\b(featured|interviewed|press|techcrunch|forbes|article)\b/.test(t)) return "PRESS";
+  if (/\b(worked|engineer|developer|manager|lead|intern|at|employed|role)\b/.test(t)) return "WORK";
+  return "OTHER";
+}
+
+function extractYear(text: string): string | undefined {
+  const m = /\b(19[89]\d|20\d{2})\b/.exec(text);
+  return m ? m[1] : undefined;
+}
+
+/** Deterministically derive atomic claims from user-supplied input. Never empty when input has anchors. */
+function synthesizeClaimsFromInput(input: ScanInput, max: number): ExtractedClaim[] {
+  const source = (input.bioText?.trim() || input.pdfText?.trim() || "").slice(0, 4000);
+  const pieces = source
+    .split(/(?<=[.!?])\s+|\n+|;\s*|\s+[•·|]\s+/)
+    .map((s) => s.replace(/^[\s\-–—*•·]+/, "").trim())
+    .filter((s) => s.length >= 8);
+
+  const texts: string[] = pieces.slice(0, max);
+  if (texts.length === 0 && input.companyOrOrg?.trim()) texts.push(`Worked at ${input.companyOrOrg.trim()}`);
+  if (texts.length === 0 && input.anchorUrl?.trim()) texts.push(`Maintains profile at ${input.anchorUrl.trim()}`);
+  if (texts.length === 0 && input.handle?.trim()) texts.push(`Maintains public profile as ${input.handle.trim()}`);
+
+  return texts.map((text, i) => {
+    const claimedDate = extractYear(text);
+    return {
+      id: `claim_${i + 1}`,
+      text: text.slice(0, 300),
+      category: guessCategory(text),
+      ...(claimedDate ? { claimedDate } : {}),
+    };
+  });
+}
+
+function buildFallbackSearchQueries(input: ScanInput): SearchQueryPlan[] {
+  const out: SearchQueryPlan[] = [];
+  if (input.companyOrOrg?.trim()) {
+    out.push({ query: `"${input.name}" "${input.companyOrOrg.trim()}"`, rationale: "Name + company compound (fallback)" });
+  }
+  if (input.handle?.trim()) {
+    out.push({ query: `"${input.name}" "${input.handle.trim()}"`, rationale: "Name + handle compound (fallback)" });
+  }
+  if (out.length === 0 && input.anchorUrl?.trim()) {
+    out.push({ query: `"${input.name}" "${input.anchorUrl.trim()}"`, rationale: "Name + anchor compound (fallback)" });
+  }
+  return out;
+}
+
+const STOPWORDS = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "have", "has", "was", "were", "are", "into", "over",
+  "about", "their", "they", "them", "who", "what", "when", "where", "which", "while", "also", "as", "at",
+  "in", "on", "of", "to", "a", "an", "by", "or", "is", "it", "its", "be", "my", "i", "me", "our", "we",
+]);
+
+function keywords(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9+#.]+/)
+      .map((w) => w.replace(/^\.+|\.+$/g, ""))
+      .filter((w) => w.length >= 3 && !STOPWORDS.has(w))
+  );
+}
+
+function overlapCount(a: Set<string>, text: string): number {
+  const b = keywords(text);
+  let n = 0;
+  for (const w of a) if (b.has(w)) n++;
+  return n;
+}
+
+function hostOf(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./i, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+type DossierParams = Parameters<typeof evaluateEvidenceAndBuildDossier>[0];
+
+function buildInterviewQuestions(claim: ExtractedClaim, bucket: VerdictBucket, reason: string): InterviewQuestion[] {
+  const t = claim.text.length > 120 ? `${claim.text.slice(0, 117)}...` : claim.text;
+  if (bucket === "CONTRADICTED") {
+    return [
+      {
+        claimId: claim.id,
+        targetType: "CONTRADICTION_PROBE",
+        question: `Public records conflict with "${t}" (${reason}). Walk me through the exact timeline and what changed.`,
+        whatToListenFor: "A consistent, specific chronology that explains the discrepancy without shifting dates.",
+      },
+      {
+        claimId: claim.id,
+        targetType: "REFERENCE_CHECK",
+        question: `Who can independently confirm "${t}" — a manager, co-founder, or registrar contact?`,
+        whatToListenFor: "Named, reachable references with verifiable roles, not vague or unreachable contacts.",
+      },
+      {
+        claimId: claim.id,
+        targetType: "TECHNICAL_PROBE",
+        question: `What concrete artifact (contract, filing, repo, transcript) would settle "${t}" today?`,
+        whatToListenFor: "Willingness to share a dated primary document; hesitation or deflection is a signal.",
+      },
+    ];
+  }
+  return [
+    {
+      claimId: claim.id,
+      targetType: "TECHNICAL_PROBE",
+      question: `For "${t}", describe the hardest technical or operational problem you personally owned and how you solved it.`,
+      whatToListenFor: "First-person specifics: trade-offs, numbers, tools, and failures — not team-level generalities.",
+    },
+    {
+      claimId: claim.id,
+      targetType: "REFERENCE_CHECK",
+      question: `Who worked alongside you on "${t}" and could speak to your specific contribution?`,
+      whatToListenFor: "Named colleagues with verifiable roles who can be contacted.",
+    },
+    {
+      claimId: claim.id,
+      targetType: "TECHNICAL_PROBE",
+      question: `What measurable outcome came from "${t}", and how was it measured?`,
+      whatToListenFor: "Concrete metrics with a plausible measurement method and timeframe.",
+    },
+  ];
+}
+
+/**
+ * Builds a real, receipt-backed dossier from live collected data without Claude.
+ * Used whenever the evaluation response cannot be parsed.
+ */
+function buildDeterministicFallbackDossier(params: DossierParams, usage?: ClaudeUsage): DossierOutput {
+  const {
+    input,
+    fetchedPages,
+    timeMachineResults,
+    detectorBundle,
+    registryChecks,
+    forensicsAndCorporate: fc,
+  } = params;
+  const certRisk = params.certInEducationRisk ?? input.certInEducationRisk;
+
+  const claims: ExtractedClaim[] = params.claims.length > 0 ? params.claims : synthesizeClaimsFromInput(input, 3);
+
+  const skippedSources: SkippedSource[] = fetchedPages
+    .filter((p) => p.loginGated)
+    .map((p) => ({
+      url: p.url,
+      title: p.title || p.url,
+      reason: "LOGIN_GATED" as const,
+      detail: "Page requires login; skipped with zero penalty.",
+    }));
+
+  const openPages = fetchedPages.filter((p) => !p.loginGated && p.content?.trim());
+  const anchorHost = hostOf(input.anchorUrl);
+  const company = input.companyOrOrg?.trim().toLowerCase() ?? "";
+
+  const outputClaims: AtomicClaim[] = claims.map((claim) => {
+    const claimKw = keywords(claim.text);
+    const claimLower = claim.text.toLowerCase();
+    const relatesToCompany =
+      claim.category === "STARTUP" || claim.category === "WORK" || (!!company && claimLower.includes(company));
+
+    const evidence: EvidenceItem[] = [];
+
+    // Fetched pages matched by keyword overlap or anchor/company
+    const matchedPages = openPages
+      .filter((p) => {
+        const hay = `${p.title} ${p.content.slice(0, 4000)}`;
+        if (overlapCount(claimKw, hay) >= 2) return true;
+        if (anchorHost && hostOf(p.url) === anchorHost) return true;
+        if (company && hay.toLowerCase().includes(company) && relatesToCompany) return true;
+        return false;
+      })
+      .slice(0, 3);
+
+    for (const p of matchedPages) {
+      const paid = p.paidPrFlags.length > 0;
+      evidence.push({
+        url: p.url,
+        title: p.title || p.url,
+        snippet: p.content.slice(0, 180),
+        tier: paid ? "TIER_2_SELF_OR_PAID" : "TIER_1_INDEPENDENT",
+        tierReason: paid ? `Paid/PR signals: ${p.paidPrFlags.join(", ")}` : "Live fetched page matching claim keywords",
+        signalsMatched: ["keyword_overlap"],
+        paidPrFlags: p.paidPrFlags,
+      });
+    }
+
+    const receipts: EvidenceItem[] = [];
+    const addReceipt = (url: string, title: string, snippet: string, reason: string, signal: string, capturedAt?: string) => {
+      if (!url || receipts.some((r) => r.url === url)) return;
+      receipts.push({
+        url,
+        title,
+        snippet: snippet.slice(0, 180),
+        tier: "TIER_1_INDEPENDENT",
+        tierReason: reason,
+        signalsMatched: [signal],
+        paidPrFlags: [],
+        ...(capturedAt ? { capturedAt } : {}),
+      });
+    };
+
+    const gh = detectorBundle?.github;
+    if (gh?.found && gh.status === "ok" && gh.username && (claim.category === "OPEN_SOURCE" || claim.category === "WORK")) {
+      addReceipt(
+        `https://github.com/${gh.username}`,
+        `GitHub: ${gh.username}`,
+        `${gh.publicRepos} public repos (${gh.originalReposCount} original, ${gh.forkedReposCount} forks)` +
+          (gh.accountAgeYears != null ? `, account age ${gh.accountAgeYears}y` : ""),
+        "GitHub API profile lookup",
+        "github_profile"
+      );
+    }
+
+    const domain = registryChecks?.domain;
+    if (domain?.status === "FOUND" && claim.category === "STARTUP") {
+      addReceipt(domain.source, `RDAP: ${domain.domain}`, domain.detail, "RDAP domain registration record", "rdap_domain", domain.registeredAt);
+    }
+
+    for (const pkg of registryChecks?.packages ?? []) {
+      if (pkg.status !== "FOUND") continue;
+      const name = pkg.packageName.toLowerCase().replace(/^@[^/]+\//, "");
+      if (claimLower.includes(name) || (claim.category === "OPEN_SOURCE" && pkg.candidateIsMaintainer)) {
+        addReceipt(pkg.url, `${pkg.registry}: ${pkg.packageName}`, pkg.detail, `${pkg.registry} registry record`, "package_registry", pkg.createdAt);
+      }
+    }
+
+    const arxiv = registryChecks?.arxiv;
+    if (arxiv?.status === "FOUND" && arxiv.papers.length > 0) {
+      const paper =
+        arxiv.papers.find((pp) => overlapCount(claimKw, pp.title) >= 2) ??
+        (claim.category === "OTHER" || claim.category === "EDUCATION" || /\b(paper|research|publish|arxiv)\b/.test(claimLower)
+          ? arxiv.papers[0]
+          : undefined);
+      if (paper) addReceipt(paper.url, `arXiv: ${paper.title}`, `${paper.title} (${paper.published})`, "arXiv exact author match", "arxiv_author", paper.published);
+    }
+
+    if (fc?.prh?.status === "FOUND" && fc.prh.match && relatesToCompany) {
+      const m = fc.prh.match;
+      addReceipt(
+        m.sourceUrl,
+        `PRH/YTJ: ${m.name}`,
+        `${m.name} (${m.businessId}), registered ${m.earliestRegistryDate ?? "n/a"}, ${m.active ? "active" : "inactive"}`,
+        "Finnish PRH trade register",
+        "prh_registry",
+        m.earliestRegistryDate
+      );
+    }
+
+    if (fc?.sec?.status === "FOUND" && relatesToCompany) {
+      addReceipt(
+        fc.sec.searchUrl,
+        `SEC EDGAR: ${fc.sec.entities[0] ?? fc.sec.query}`,
+        `${fc.sec.filings.length} filings; earliest ${fc.sec.earliestFilingDate ?? "n/a"}`,
+        "SEC EDGAR full-text filings",
+        "sec_edgar",
+        fc.sec.earliestFilingDate
+      );
+    }
+
+    if (fc?.wayback?.status === "FOUND" && fc.wayback.firstCapture?.snapshotUrl && (relatesToCompany || claim.category === "OTHER")) {
+      addReceipt(
+        fc.wayback.firstCapture.snapshotUrl,
+        `Wayback first capture: ${fc.wayback.target}`,
+        `First archived ${fc.wayback.firstCapture.date}`,
+        "Internet Archive first capture",
+        "wayback_first_capture",
+        fc.wayback.firstCapture.date
+      );
+    }
+
+    const allEvidence = [...receipts, ...evidence].slice(0, 3 + receipts.length);
+
+    // ── Contradictions ──
+    const reasons: string[] = [];
+    if (claim.category === "EDUCATION" && detectorBundle?.degree?.flagged) {
+      reasons.push(detectorBundle.degree.warningDetail ?? "Online course listed as a full degree");
+    }
+    if (claim.category === "EDUCATION" && certRisk?.flagged) {
+      reasons.push(certRisk.items[0]?.reason ?? "Certificate listed under Education");
+    }
+    if (claim.category === "STARTUP" && domain?.backdatedMismatch) {
+      reasons.push(`Domain registered ${domain.registeredAt ?? "later"} — after claimed start`);
+    }
+    const highFinding = fc?.timelineAudit?.findings.find((f) => f.severity === "HIGH" && f.claimIds.includes(claim.id));
+    if (highFinding) reasons.push(`${highFinding.title}: ${highFinding.detail}`);
+    const paidOnly = evidence.length > 0 && receipts.length === 0 && evidence.every((e) => e.paidPrFlags.length > 0);
+    if (paidOnly) reasons.push("Only paid/PR sources support this claim");
+
+    const contradicted = reasons.length > 0;
+    const tier1 = allEvidence.filter((e) => e.tier === "TIER_1_INDEPENDENT");
+    const bucket: VerdictBucket = contradicted ? "CONTRADICTED" : tier1.length > 0 ? "VERIFIED" : "PRIVATE_UNVERIFIABLE";
+
+    // ── Time Machine diff ──
+    let timeMachineDiff: TimeMachineDiff | undefined;
+    if (claim.category === "STARTUP" && domain?.backdatedMismatch) {
+      timeMachineDiff = {
+        claimId: claim.id,
+        target: domain.domain,
+        claimedDate: claim.claimedDate ?? (domain.claimedStartYear ? String(domain.claimedStartYear) : ""),
+        checkedAsOf: domain.registeredAt ?? "",
+        foundInIndex: false,
+        mismatch: true,
+        summary: `RDAP shows ${domain.domain} registered ${domain.registeredAt ?? "after the claimed start"}. ${domain.detail}`.slice(0, 300),
+        sourceUrl: domain.source,
+      };
+    } else {
+      const tm = timeMachineResults.find(
+        (t) => t.claimId === claim.id && (t.verdict === "BACKDATED_OR_MISSING" || t.verdict === "RETROACTIVELY_REWRITTEN")
+      );
+      if (tm) {
+        const earliest = [...(tm.snapshots ?? [])].sort((a, b) => a.asOfIso.localeCompare(b.asOfIso))[0];
+        timeMachineDiff = {
+          claimId: claim.id,
+          target: tm.target,
+          claimedDate: tm.claimedDate,
+          checkedAsOf: earliest?.asOfIso ?? tm.asOfIso,
+          foundInIndex: (tm.snapshots ?? []).some((s) => s.foundInIndex),
+          mismatch: true,
+          summary: tm.auditSummary ?? `Time Machine verdict: ${tm.verdict}`,
+        };
+      }
+    }
+
+    const summary = contradicted
+      ? `Contradicted: ${reasons[0]}`.slice(0, 280)
+      : bucket === "VERIFIED"
+        ? `Confirmed by ${tier1.length} independent receipt${tier1.length === 1 ? "" : "s"} (${tier1
+            .map((e) => e.signalsMatched[0])
+            .join(", ")}).`
+        : "No independent public receipt found; treated as private/unverifiable with zero penalty.";
+
+    return {
+      id: claim.id,
+      text: claim.text,
+      category: claim.category,
+      ...(claim.claimedDate ? { claimedDate: claim.claimedDate } : {}),
+      bucket,
+      summary,
+      evidence: allEvidence,
+      ...(timeMachineDiff ? { timeMachineDiff } : {}),
+      paidAuthorityFlag: paidOnly,
+      interviewQuestions: bucket === "VERIFIED" ? [] : buildInterviewQuestions(claim, bucket, reasons[0] ?? "no public receipt"),
+    };
+  });
+
+  const identityWarnings: IdentityWarning[] = [];
+  if (detectorBundle?.degree?.flagged || certRisk?.flagged) {
+    identityWarnings.push({
+      type: "DEGREE_INFLATION",
+      severity: "HIGH",
+      title: "Possible credential inflation",
+      detail: detectorBundle?.degree?.warningDetail ?? certRisk?.items[0]?.reason ?? "Online course or certificate listed as a degree.",
+    });
+  }
+  if (outputClaims.some((c) => c.paidAuthorityFlag)) {
+    identityWarnings.push({
+      type: "PAID_AUTHORITY_ONLY",
+      severity: "MEDIUM",
+      title: "Paid/PR-only authority",
+      detail: "At least one claim is supported only by paid or self-published sources.",
+    });
+  }
+
+  const verifiedCount = outputClaims.filter((c) => c.bucket === "VERIFIED").length;
+  const privateUnverifiableCount = outputClaims.filter((c) => c.bucket === "PRIVATE_UNVERIFIABLE").length;
+  const contradictedCount = outputClaims.filter((c) => c.bucket === "CONTRADICTED").length;
+  const paidAuthorityCount = outputClaims.filter((c) => c.paidAuthorityFlag).length;
+
+  const summary: ScanSummary = {
+    headline: `${verifiedCount} of ${outputClaims.length} claims verified from live receipts`,
+    overallNote:
+      `Deterministic receipt-backed evaluation: ${contradictedCount} contradicted, ${privateUnverifiableCount} private/unverifiable (zero penalty). ` +
+      `${skippedSources.length} login-gated source${skippedSources.length === 1 ? "" : "s"} skipped.`,
+    totalClaims: outputClaims.length,
+    verifiedCount,
+    privateUnverifiableCount,
+    contradictedCount,
+    paidAuthorityCount,
+    timelineMismatchCount: outputClaims.filter((c) => c.timeMachineDiff?.mismatch === true).length,
+    loginGatedSkippedCount: skippedSources.length,
+    namesakeSkippedCount: 0,
+  };
+
   return {
-    claims: Array.isArray(p.claims) ? (p.claims as ExtractedClaim[]) : [],
-    searchQueries: Array.isArray(p.searchQueries) ? (p.searchQueries as SearchQueryPlan[]) : [],
-    timeMachineChecks: Array.isArray(p.timeMachineChecks)
-      ? (p.timeMachineChecks as TimeMachineCheckPlan[])
-      : [],
-    usage,
+    claims: outputClaims,
+    skippedSources,
+    identityWarnings,
+    paidAuthorityDetected: paidAuthorityCount > 0,
+    summary,
+    ...(usage ? { usage } : {}),
   };
 }
 
@@ -504,6 +960,7 @@ MANDATORY RULES:
    - Timeline findings with severity === "MEDIUM" are NEUTRAL: do not change the verdict; use them only to generate a CONTRADICTION_PROBE interview question.
    - Treat forensicsAndCorporate.commitForensics and forensicsAndCorporate.builderPlatforms results with status "unavailable", zero receipts, or empty signals as strictly NEUTRAL — never penalize missing public GitHub activity or social/builder receipts. Positive signals (external_pr, multi_month_cadence, handle_match receipts) may support OPEN_SOURCE claims; "review"/"context" signals are interview probes only, never proof of copying.
    - Registry status "NOT_FOUND" or "UNAVAILABLE" is strictly NEUTRAL (PRH only lists Finnish entities, EDGAR only US filers, Wayback does not crawl every site).
+13. CONCISENESS: Keep output compact so JSON never truncates — max 3 evidence items per claim, snippet <= 160 chars, summary 1-2 sentences, 0 interviewQuestions for VERIFIED claims, 3 concise interviewQuestions for PRIVATE_UNVERIFIABLE or CONTRADICTED claims, max 6 skippedSources.
 
 Return JSON matching exactly:
 {
@@ -556,7 +1013,7 @@ Return JSON matching exactly:
 
   const response = await client.messages.create({
     model: CLAUDE_MODEL,
-    max_tokens: 8192,
+    max_tokens: 16384,
     system: systemPrompt,
     messages: [{ role: "user", content: evidencePacket }],
   });
@@ -569,29 +1026,17 @@ Return JSON matching exactly:
   const usage: ClaudeUsage = { inputTokens: 0, outputTokens: 0 };
   addUsage(usage, response.usage);
 
-  const parsed = await parseJsonFromClaudeWithRepair(rawText, "dossier evaluation", usage);
+  const parsed = await parseJsonFromClaudeWithRepair(rawText, "dossier evaluation", usage, response.stop_reason);
 
-  if (!parsed || typeof parsed !== "object") {
-    const emptySummary: ScanSummary = {
-      headline: "Evaluation failed",
-      overallNote: "Could not parse Claude response.",
-      totalClaims: 0,
-      verifiedCount: 0,
-      privateUnverifiableCount: 0,
-      contradictedCount: 0,
-      paidAuthorityCount: 0,
-      timelineMismatchCount: 0,
-      loginGatedSkippedCount: 0,
-      namesakeSkippedCount: 0,
-    };
-    return {
-      claims: [],
-      skippedSources: [],
-      identityWarnings: [],
-      paidAuthorityDetected: false,
-      summary: emptySummary,
-      usage,
-    };
+  const parsedClaims =
+    parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).claims : undefined;
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    !Array.isArray(parsedClaims) ||
+    (parsedClaims.length === 0 && claims.length > 0)
+  ) {
+    return buildDeterministicFallbackDossier(params, usage);
   }
 
   const p = parsed as Record<string, unknown>;
