@@ -33,6 +33,30 @@ function addUsage(acc: ClaudeUsage, usage?: { input_tokens?: number | null; outp
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-6";
+const CLAUDE_EXTRACT_MODEL = process.env.CLAUDE_EXTRACT_MODEL || "claude-haiku-4-5-20251001";
+
+async function createMessageWithFallback(
+  primaryModel: string,
+  fallbackModel: string,
+  params: Omit<Anthropic.MessageCreateParamsNonStreaming, "model" | "stream">
+): Promise<Anthropic.Message> {
+  try {
+    return await client.messages.create({
+      ...params,
+      model: primaryModel,
+      stream: false,
+    });
+  } catch (err) {
+    if (primaryModel !== fallbackModel) {
+      return await client.messages.create({
+        ...params,
+        model: fallbackModel,
+        stream: false,
+      });
+    }
+    throw err;
+  }
+}
 
 // ─── Anchor Validation ────────────────────────────────────────────────────────
 
@@ -199,8 +223,7 @@ async function parseJsonFromClaudeWithRepair(
   // Retry with repair prompt
   let repairMsg: Anthropic.Message;
   try {
-    repairMsg = await client.messages.create({
-      model: CLAUDE_MODEL,
+    repairMsg = await createMessageWithFallback(CLAUDE_EXTRACT_MODEL, CLAUDE_MODEL, {
       max_tokens: 16384,
       messages: [
         {
@@ -268,16 +291,15 @@ Return ONLY valid JSON — no markdown, no explanation — matching exactly this
 }
 
 Rules:
-- Extract 3–8 atomic claims. Each claim must be a single verifiable assertion.
+- Extract 3–6 atomic claims. Each claim must be a single verifiable assertion.
 - PROFESSIONAL CLAIMS ONLY: never extract claims about health or medical history (illness, being a "survivor" of a disease, disability), religion, ethnicity, nationality or immigration status, sexual orientation, family or marital status, political views, or where the person lives. Never extract a claim that a profile, account or URL merely exists. These are not verified, searched or probed.
-- Design up to 8 search queries. Use compound queries: "Full Name" "Company", "Full Name" "Project", site:linkedin.com/in/, site:linkedin.com/pulse/, github.com/<handle>, npm, PyPI, arXiv, Crunchbase as relevant.
-- Design up to 4 timeMachineChecks only for claims with specific dates, startup launches, or domain/role launches.
+- Design up to 6 search queries. Use compound queries: "Full Name" "Company", "Full Name" "Project", site:linkedin.com/in/, site:linkedin.com/pulse/, github.com/<handle>, npm, PyPI, arXiv, Crunchbase as relevant.
+- Design up to 3 timeMachineChecks only for claims with specific dates, startup launches, or domain/role launches.
 - timeMachineChecks.asOfIso must be RFC 3339 with Z timezone (e.g., "2021-03-01T00:00:00Z").
 - For ANY claim with category "AWARD" (hackathons, competitions, prizes, recognitions — e.g. "JunctionX Lisbon 2025", "Forbes 30 Under 30"): ALWAYS generate a dedicated search query targeting the official winners or award roster page (e.g., \`"JunctionX Lisbon 2025" winners\`, \`site:forbes.com "30 Under 30" "<Name>"\`). These queries must check the claim against the primary official list with clickable citations so unconfirmed award claims are directly verified against official sources.`;
 
-  const response = await client.messages.create({
-    model: CLAUDE_MODEL,
-    max_tokens: 4096,
+  const response = await createMessageWithFallback(CLAUDE_EXTRACT_MODEL, CLAUDE_MODEL, {
+    max_tokens: 2048,
     system: systemPrompt,
     messages: [{ role: "user", content: inputSummary }],
   });
@@ -908,10 +930,10 @@ export async function evaluateEvidenceAndBuildDossier(params: {
       claims,
       searchResults: searchResults.map((s) => ({
         query: s.query,
-        results: s.results.slice(0, 5).map((r) => ({
+        results: s.results.slice(0, 4).map((r) => ({
           url: r.url,
           title: r.title,
-          snippet: r.snippet.slice(0, 300),
+          snippet: r.snippet.slice(0, 220),
           publishedAt: r.publishedAt,
         })),
       })),
@@ -921,7 +943,7 @@ export async function evaluateEvidenceAndBuildDossier(params: {
         loginGated: p.loginGated,
         statusCode: p.statusCode,
         paidPrFlags: p.paidPrFlags,
-        contentExcerpt: p.loginGated ? "" : p.content.slice(0, 1100),
+        contentExcerpt: p.loginGated ? "" : p.content.slice(0, 900),
       })),
       timeMachineResults: timeMachineResults.map((t) => ({
         claimId: t.claimId,
@@ -951,7 +973,7 @@ MANDATORY RULES:
    - CONTRADICTED: Active mismatches — forked repo claimed as original, dead product URL, Time Machine timeline impossibility, paid PR passed as earned editorial, CS50/HarvardX listed as a full university degree. NEVER claim definitive proof someone didn't graduate without hard evidence.
 4. SOURCE TIERS: TIER_1_INDEPENDENT (independent journalism, gov, academic), TIER_2_SELF_OR_PAID (personal sites, press release wires, self-published), TIER_3_CONTRADICTED (directly contradicts claim). Use paidPrFlags to classify.
 5. PAID AUTHORITY: Set paidAuthorityFlag=true on any claim whose evidence relies solely on Tier 2. Set top-level paidAuthorityDetected=true if any claim has paidAuthorityFlag=true. Set paidAuthorityDetected=true in evidence items when paid PR detected.
-6. INTERVIEW QUESTIONS: Generate exactly 3 sharp, claim-specific questions for EVERY claim classified as PRIVATE_UNVERIFIABLE or CONTRADICTED. Each question must have targetType (TECHNICAL_PROBE, REFERENCE_CHECK, or CONTRADICTION_PROBE), question, and whatToListenFor.
+6. INTERVIEW QUESTIONS: Generate 2 sharp, claim-specific questions for EVERY claim classified as PRIVATE_UNVERIFIABLE or CONTRADICTED. Each question must have targetType (TECHNICAL_PROBE, REFERENCE_CHECK, or CONTRADICTION_PROBE), concise question (<= 130 chars), and concise whatToListenFor (<= 110 chars).
 7. IDENTITY WARNINGS: Emit identityWarnings for TWO_ACTIVE_LIVES, ONE_WAY_LINK, ACCOUNT_AGE_MISMATCH, DEGREE_INFLATION, PAID_AUTHORITY_ONLY when evidence triggers them. Severity: HIGH or MEDIUM.
 8. SUMMARY: Compute counts accurately from the resulting arrays.
 10. DETERMINISTIC DETECTORS: If deterministicDetectors is present in the evidence packet, incorporate its findings into claim verdicts and paidAuthorityFlag.
@@ -973,7 +995,7 @@ MANDATORY RULES:
    - Timeline findings with severity === "MEDIUM" are NEUTRAL: do not change the verdict; use them only to generate a CONTRADICTION_PROBE interview question.
    - Treat forensicsAndCorporate.commitForensics and forensicsAndCorporate.builderPlatforms results with status "unavailable", zero receipts, or empty signals as strictly NEUTRAL — never penalize missing public GitHub activity or social/builder receipts. Positive signals (external_pr, multi_month_cadence, handle_match receipts) may support OPEN_SOURCE claims; "review"/"context" signals are interview probes only, never proof of copying.
    - Registry status "NOT_FOUND" or "UNAVAILABLE" is strictly NEUTRAL (PRH only lists Finnish entities, EDGAR only US filers, Wayback does not crawl every site).
-13. CONCISENESS: Keep output compact so JSON never truncates — max 3 evidence items per claim, snippet <= 160 chars, summary 1-2 sentences, 0 interviewQuestions for VERIFIED claims, 3 concise interviewQuestions for PRIVATE_UNVERIFIABLE or CONTRADICTED claims, max 6 skippedSources.
+13. CONCISENESS: Keep output tight and fast so JSON never truncates — max 2 evidence items per claim (best Tier 1 first), snippet <= 120 chars, tierReason <= 80 chars, summary 1 concise sentence, 0 interviewQuestions for VERIFIED claims, 2 concise interviewQuestions for PRIVATE_UNVERIFIABLE or CONTRADICTED claims, max 4 skippedSources.
 14. THIRD-PARTY PRIVACY (GDPR data minimisation): The dossier is about the subject only. Never write the name of any other private individual (namesakes, colleagues, other employees) in evidence titles, snippets, tierReason, claim summaries, interview questions, summary text, or skippedSources title/detail. When another person's profile is used only as context (e.g. a colleague's LinkedIn confirming the employer's tech stack), title it generically, e.g. \"LinkedIn profile of a Nokia engineer\". List in skippedSources only pages that plausibly concern someone sharing the subject's name; omit unrelated search results entirely. Companies, public institutions and the subject may be named.
 15. LAWFUL INTERVIEW QUESTIONS: Questions must probe professional work only: projects, technical depth, public artifacts, professional references. Never ask about health or medical history, disability, religion, ethnicity, nationality, citizenship or immigration status, family or marital status, maiden or former names, or home address; never request ID documents, utility bills, payslips or salary details; never ask the candidate to reveal an employer's confidential internal details. A thin public footprint is neutral: never frame it as suspicious in a question.
 
