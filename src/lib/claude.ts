@@ -556,7 +556,7 @@ Return JSON matching exactly:
 
   const response = await client.messages.create({
     model: CLAUDE_MODEL,
-    max_tokens: 8192,
+    max_tokens: 16000,
     system: systemPrompt,
     messages: [{ role: "user", content: evidencePacket }],
   });
