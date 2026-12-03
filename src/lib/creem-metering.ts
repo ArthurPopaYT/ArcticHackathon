@@ -1,5 +1,5 @@
 /**
- * Verifyr — Creem Pro credit ledger & unit economics.
+ * LARPQ? — Creem Pro credit ledger & unit economics.
  *
  * File-backed, append-only, idempotent credit ledger:
  *  - grantCredits   — credits in (Creem $4.99 unlock, $29/mo Pro = 15 credits/period, packs, promos)

@@ -1,5 +1,5 @@
 /**
- * Verifyr — deterministic LARP & Proof-of-Work detectors.
+ * LARPQ? — deterministic LARP & Proof-of-Work detectors.
  *
  * Dependency-free (native fetch only). Safe in Next.js Route Handlers / Server Actions.
  * Every detector returns SIGNALS for a human reviewer — never a verdict about a person.

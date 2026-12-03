@@ -1,10 +1,10 @@
-# Verifyr
+# LARPQ?
 
 **Proof-of-work verification, backed by receipts.**
 
 🔗 **Live:** https://verifyr-phi.vercel.app
 
-Verifyr turns a CV, bio or LinkedIn PDF into atomic claims and checks each one against independent public sources. Every verdict links to the page that supports or contradicts it. Verifyr never scores the person. It returns evidence, plus the interview questions to ask about whatever it could not verify.
+LARPQ? turns a CV, bio or LinkedIn PDF into atomic claims and checks each one against independent public sources. Every verdict links to the page that supports or contradicts it. LARPQ? never scores the person. It returns evidence, plus the interview questions to ask about whatever it could not verify.
 
 Built in one day at the **Arctic Express Hackathon** (Startup Sauna, Espoo, 3 Dec 2026).
 
@@ -16,7 +16,7 @@ Built in one day at the **Arctic Express Hackathon** (Startup Sauna, Espoo, 3 De
 - AI-text detectors give a black-box "72 % fake" score, with no evidence and no appeal.
 - Looking at someone's GitHub is not enough either: 81.5 % of GitHub contributions happen in private repos (Octoverse 2025), so honest senior engineers look empty.
 
-Verifyr sorts every claim into one of three buckets:
+LARPQ? sorts every claim into one of three buckets:
 
 | Bucket | Meaning |
 |---|---|
@@ -29,7 +29,7 @@ Sources are tiered as well. **Tier 1** is independent (official registries, conf
 ## Try it
 
 1. Open https://verifyr-phi.vercel.app.
-2. Pick a preset or fill in your own subject. A **name plus at least one anchor** is required (URL, handle, company, bio text or LinkedIn PDF). Bare-name searches are refused (HTTP 400) on purpose, so Verifyr never investigates a person from a name alone.
+2. Pick a preset or fill in your own subject. A **name plus at least one anchor** is required (URL, handle, company, bio text or LinkedIn PDF). Bare-name searches are refused (HTTP 400) on purpose, so LARPQ? never investigates a person from a name alone.
    - **Verified Public Builder**: a well-known open-source founder, public facts only.
    - **Private Corporate Senior**: *Veera Kuvitelma (fictional)*, a closed-source engineer. Expect ⚪, not ❌.
    - **Red Flag / Paid-PR & Timeline Mismatch**: *Alex Larper (fictional)*, a paid press-release award, a course listed as a degree, and impossible dates.
@@ -138,10 +138,10 @@ npm run dev                  # http://localhost:3000
 
 ## Responsible use
 
-- Verifyr checks **claims, not people**. It never outputs a score, a "liar" label or a hiring decision.
+- LARPQ? checks **claims, not people**. It never outputs a score, a "liar" label or a hiring decision.
 - It uses public sources and documents the candidate provides. It never accesses login-gated sites.
 - A private or unverifiable claim carries no penalty.
-- EU AI Act: recruitment AI is high-risk (Annex III). Verifyr is *built for* transparency and human oversight. We do not claim compliance.
+- EU AI Act: recruitment AI is high-risk (Annex III). LARPQ? is *built for* transparency and human oversight. We do not claim compliance.
 
 ## Team
 

@@ -328,7 +328,7 @@ export default function FullDossier({ report }: { report: ScanReport }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `verifyr-dossier-${report.id}.md`;
+    a.download = `larpq-dossier-${report.id}.md`;
     a.click();
     URL.revokeObjectURL(url);
   }

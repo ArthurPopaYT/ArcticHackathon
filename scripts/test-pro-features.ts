@@ -155,7 +155,7 @@ check("compare: empty input", compareDossiers([]).rows.length === 0 && compareDo
 
 const md = exportComparisonMarkdown([linus, maria, alex]);
 const tableRows = md.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| ---") && !l.startsWith("| Candidate"));
-check("md: header + 3 rows", md.startsWith("# Verifyr Candidate Comparison") && tableRows.length === 3);
+check("md: header + 3 rows", md.startsWith("# LARPQ? Candidate Comparison") && tableRows.length === 3);
 check("md: every row has 8 cells", tableRows.every((l) => l.split(/(?<!\\)\|/).length - 2 === 8), tableRows.join(" / "));
 check("md: star on Linus", md.includes("Linus Torvalds ⭐"));
 check("md: priorities rendered", md.includes("🔴 Review first") && md.includes("🟡 Clarify") && md.includes("🟢 Clear to proceed"));
