@@ -6,7 +6,7 @@ import { runVerificationPipeline } from "@/lib/verifier";
 import type { ScanInput } from "@/types/dossier";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   let input: ScanInput;

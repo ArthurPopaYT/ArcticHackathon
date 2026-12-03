@@ -64,7 +64,7 @@ const SHARED_HOSTS = new Set([
 ]);
 
 const HARD_OUTAGE_PATTERN =
-  /API_KEY|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|TimeoutError|fetch failed|overloaded|502|503|504|429|authentication_error|EAI_AGAIN/i;
+  /API_KEY|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|TimeoutError|fetch failed|overloaded|502|503|504|429|authentication_error|EAI_AGAIN|EVALUATION_UNPARSEABLE/i;
 
 function normalizePresetName(s: string | undefined): string {
   return (s ?? "").replace(/\(fictional\)/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -588,6 +588,12 @@ export async function runVerificationPipeline(
     });
     claudeInputTokens += dossier.usage?.inputTokens ?? 0;
     claudeOutputTokens += dossier.usage?.outputTokens ?? 0;
+
+    // An unparseable evaluation is an outage, not an empty dossier: let the catch
+    // below serve the cached snapshot for demo presets instead of "0 claims".
+    if (dossier.claims.length === 0 && dossier.summary.headline === "Evaluation failed") {
+      throw new Error("EVALUATION_UNPARSEABLE: Claude dossier response could not be parsed (likely truncated).");
+    }
 
     // ── Deterministic registry / LinkedIn warnings ────────────────────────────
     const registryWarnings: IdentityWarning[] = [];
