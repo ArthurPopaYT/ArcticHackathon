@@ -14,6 +14,63 @@ function isUnlocked(report: AnyReport): report is ScanReport {
   return report.unlocked === true;
 }
 
+const bone = "rounded bg-zinc-800/60 motion-safe:animate-pulse";
+
+function ReportSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Loading report"
+      className="space-y-6 min-w-0"
+    >
+      <span className="sr-only">Loading report…</span>
+
+      {/* Header */}
+      <div aria-hidden="true" className="space-y-2">
+        <div className={`h-7 w-3/4 max-w-md ${bone}`} />
+        <div className={`h-4 w-full ${bone}`} />
+        <div className={`h-4 w-5/6 ${bone}`} />
+        <div className={`h-3 w-32 ${bone}`} />
+      </div>
+
+      {/* 4-cell metric strip */}
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-zinc-800 rounded-lg overflow-hidden border border-zinc-800"
+      >
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-[88px] bg-[#111113] flex flex-col items-center justify-center gap-2"
+          >
+            <div className={`h-6 w-8 ${bone}`} />
+            <div className={`h-3 w-16 ${bone}`} />
+          </div>
+        ))}
+      </div>
+
+      {/* 2 claim card outlines */}
+      <div aria-hidden="true" className="space-y-3">
+        <div className={`h-4 w-28 ${bone}`} />
+        {[0, 1].map((i) => (
+          <div
+            key={i}
+            className="rounded-lg border border-zinc-800 bg-[#111113] p-4 space-y-3"
+          >
+            <div className="flex gap-2">
+              <div className={`h-5 w-20 ${bone}`} />
+              <div className={`h-5 w-14 ${bone}`} />
+            </div>
+            <div className={`h-4 w-full ${bone}`} />
+            <div className={`h-4 w-2/3 ${bone}`} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const MAX_POLL_ATTEMPTS = 12;
 const POLL_INTERVAL_MS = 1500;
 
@@ -119,11 +176,7 @@ function ReportView() {
   }, [confirmingPayment]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <span className="text-sm text-zinc-500">Loading report…</span>
-      </div>
-    );
+    return <ReportSkeleton />;
   }
 
   if (error) {
@@ -195,14 +248,8 @@ function ReportView() {
 
 export default function ReportPage() {
   return (
-    <div className="max-w-3xl mx-auto px-5 py-10">
-      <Suspense
-        fallback={
-          <div className="flex items-center justify-center py-24">
-            <span className="text-sm text-zinc-500">Loading…</span>
-          </div>
-        }
-      >
+    <div className="max-w-3xl mx-auto px-5 py-10 overflow-x-hidden">
+      <Suspense fallback={<ReportSkeleton />}>
         <ReportView />
       </Suspense>
     </div>

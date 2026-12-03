@@ -5,6 +5,7 @@ import ScanForm from "@/components/ScanForm";
 import AgentStream from "@/components/AgentStream";
 import TeaserSummary from "@/components/TeaserSummary";
 import FullDossier from "@/components/FullDossier";
+import MethodologyPanel from "@/components/MethodologyPanel";
 import type {
   ScanInput,
   StreamEvent,
@@ -155,8 +156,9 @@ export default function HomePage() {
             </p>
           </div>
           <button
+            type="button"
             onClick={() => setBannerDismissed(true)}
-            className="text-xs text-zinc-500 hover:text-zinc-300 shrink-0 transition-colors"
+            className="text-xs text-zinc-500 hover:text-zinc-300 shrink-0 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
           >
             Dismiss
           </button>
@@ -174,10 +176,13 @@ export default function HomePage() {
         </p>
       </div>
 
-        {/* Scan Form */}
+      {/* Scan Form */}
       <div className="rounded-lg border border-zinc-800 bg-[#111113] p-5">
         <ScanForm onSubmit={handleScan} isScanning={isScanning} />
       </div>
+
+      {/* Methodology */}
+      <MethodologyPanel />
 
       {/* Error state */}
       {scanError && (
@@ -193,8 +198,10 @@ export default function HomePage() {
             <span className="text-xs text-zinc-500">Agent log</span>
             {!isScanning && streamEvents.length > 0 && (
               <button
+                type="button"
+                aria-expanded={streamVisible}
                 onClick={() => setStreamVisible((v) => !v)}
-                className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors"
+                className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
               >
                 {streamVisible ? "Collapse" : "Expand"}
               </button>
@@ -203,6 +210,24 @@ export default function HomePage() {
           {streamVisible && (
             <AgentStream events={streamEvents} isRunning={isScanning} />
           )}
+        </div>
+      )}
+
+      {/* Result placeholder — reserves metric-strip height to minimize layout jump */}
+      {isScanning && !report && (
+        <div aria-hidden="true" className="space-y-3">
+          <div className="h-6 w-2/3 rounded bg-zinc-800/60 motion-safe:animate-pulse" />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-zinc-800 rounded-lg overflow-hidden border border-zinc-800">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-[88px] bg-[#111113] flex flex-col items-center justify-center gap-2"
+              >
+                <div className="h-6 w-8 rounded bg-zinc-800/60 motion-safe:animate-pulse" />
+                <div className="h-3 w-16 rounded bg-zinc-800/60 motion-safe:animate-pulse" />
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
