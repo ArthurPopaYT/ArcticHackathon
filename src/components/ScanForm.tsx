@@ -18,10 +18,10 @@ const focusRing =
 
 const inputClass = `w-full bg-[#111113] border border-zinc-700 rounded-md px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 ${focusRing} transition-colors`;
 
-const presetBase = `block w-full text-left px-3 py-2.5 rounded-md border transition-colors min-w-0 ${focusRing}`;
+const presetBase = `inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs transition-colors min-w-0 ${focusRing}`;
 const presetIdle =
-  "bg-zinc-900/60 border-zinc-800 hover:bg-zinc-800/60 hover:border-zinc-700";
-const presetActive = "border-zinc-400 bg-zinc-800/80";
+  "border-zinc-800 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100";
+const presetActive = "border-zinc-400 bg-zinc-800/60 text-zinc-100";
 
 const GITHUB_URL_RE = /^https?:\/\/(www\.)?github\.com\/[A-Za-z0-9-]+(\/.*)?$/i;
 const LINKEDIN_URL_RE = /^https?:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[^/\s]+(\/.*)?$/i;
@@ -58,8 +58,13 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
     null
   );
   const [isMac, setIsMac] = useState(false);
+  const [moreAnchorsOpen, setMoreAnchorsOpen] = useState(false);
 
   const isBusy = isScanning || isExtracting;
+  // Website + handle stay tucked away until asked for, or until a preset fills them.
+  const showMoreAnchors =
+    moreAnchorsOpen || anchorUrl.trim() !== "" || handle.trim() !== "";
+  const activePreset = DEMO_PRESETS.find((p) => p.id === activePresetId);
 
   const githubUrlInvalid =
     githubUrl.trim() !== "" && !GITHUB_URL_RE.test(githubUrl.trim());
@@ -233,7 +238,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
       {/* Demo Preset Quick-fill */}
       <div>
         <p className="text-xs text-zinc-500 mb-2">Demo presets</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="flex flex-wrap gap-2">
           {DEMO_PRESETS.map((preset) => {
             const active = activePresetId === preset.id;
             return (
@@ -245,24 +250,22 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
                 aria-pressed={active}
                 className={`${presetBase} ${active ? presetActive : presetIdle}`}
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                      presetDot[preset.id] ?? "bg-zinc-500"
-                    }`}
-                  />
-                  <span className="text-xs font-medium text-zinc-200 truncate">
-                    {preset.label}
-                  </span>
-                </span>
-                <span className="mt-1 block line-clamp-2 text-[11px] text-zinc-500 leading-snug">
-                  {preset.description}
-                </span>
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    presetDot[preset.id] ?? "bg-zinc-500"
+                  }`}
+                />
+                <span className="truncate">{preset.label}</span>
               </button>
             );
           })}
         </div>
+        {activePreset && (
+          <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+            {activePreset.description}
+          </p>
+        )}
       </div>
 
       {/* Row 1: Full Name + Company or University */}
@@ -383,8 +386,19 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
         </div>
       </div>
 
-      {/* Row 3: Website + Handle */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Row 3: Website + Handle (progressive disclosure) */}
+      {!showMoreAnchors ? (
+        <button
+          type="button"
+          aria-expanded={false}
+          aria-controls="scan-more-anchors"
+          onClick={() => setMoreAnchorsOpen(true)}
+          className={`text-xs text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-200 hover:decoration-zinc-400 transition-colors rounded-sm ${focusRing}`}
+        >
+          Add a website or handle
+        </button>
+      ) : (
+      <div id="scan-more-anchors" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5 min-w-0">
           <label
             htmlFor="scan-url"
@@ -428,16 +442,17 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
           />
         </div>
       </div>
+      )}
 
       <div className="space-y-1">
         <p className="text-xs text-zinc-500">
-          Provide GitHub, LinkedIn, Handle, Company, Website, or Bio — bare
-          name searches are disabled.
+          A name alone is not searched. Add a profile URL, company, handle,
+          website or bio.
         </p>
         {anchorError && (
           <p role="alert" className="text-xs text-rose-400">
-            Provide a GitHub or LinkedIn URL, Handle, Company, Website, or pasted
-            Bio to anchor the search.
+            Add a GitHub or LinkedIn URL, company, handle, website or bio to
+            anchor the search.
           </p>
         )}
       </div>

@@ -25,20 +25,20 @@ type AnyReport = TeaserReport | ScanReport;
 
 const HOW_IT_WORKS_STEPS: { title: string; body: string }[] = [
   {
-    title: "01 · Extract Claims",
-    body: "Breaks bios & LinkedIn PDFs into single verifiable assertions with claimed dates.",
+    title: "Extract claims",
+    body: "Splits a bio or LinkedIn PDF into single checkable claims with their dates.",
   },
   {
-    title: "02 · 14-Engine Search",
-    body: "Queries Keenable, GitHub commits, RDAP, Wayback, arXiv, npm/PyPI, PRH & SEC.",
+    title: "Search 14 sources",
+    body: "Keenable, GitHub commits, RDAP, Wayback, arXiv, npm/PyPI, PRH and SEC.",
   },
   {
-    title: "03 · Tier 1–3 & 71 Tech Dates",
-    body: "Weights independent registries vs paid PR wires and catches timeline anachronisms.",
+    title: "Grade the receipts",
+    body: "Ranks independent registries above paid PR wires and checks dates against 71 tech releases.",
   },
   {
-    title: "04 · Human Decision",
-    body: "Generates interview probes, audit certificates, and right-to-respond kits.",
+    title: "Hand it to a human",
+    body: "Interview questions, an audit record and a right-to-respond kit. People decide, not the score.",
   },
 ];
 
@@ -188,47 +188,34 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Hero band */}
-      <div className="bg-forensic-grid rounded-xl border border-zinc-800/80 px-5 py-6 sm:px-6 space-y-4">
-        <div className="space-y-1.5">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-50">
-            Check proof of work before you hire or invest.
-          </h1>
-          <p className="text-sm text-zinc-400 max-w-2xl">
-            Cross-checks public commits, registries, historical snapshots and
-            paid PR claims against independent sources. Every verdict cites a
-            receipt; a human makes the call.
-          </p>
-        </div>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-[11px] text-zinc-500">
-          {[
-            "14 Forensic Engines",
-            "71 Tech Release Dates",
-            "Tier 1–3 Grading",
-            "~$0.19 / Scan",
-            "Human-Only Art. 14",
-          ].map((item) => (
-            <li key={item} className="inline-flex items-center gap-1.5">
-              <span className="h-1 w-1 rounded-full bg-emerald-500/80" aria-hidden="true" />
-              {item}
-            </li>
-          ))}
-        </ul>
-        <div className="flex flex-col sm:flex-row gap-2 pt-1">
+      {/* Hero: text on the canvas; the scan form below is the one primary action */}
+      <section className="space-y-3 pt-2">
+        <h1 className="max-w-2xl text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
+          Check proof of work before you hire or invest
+        </h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
+          Cross-checks public commits, registries, historical snapshots and
+          paid PR claims against independent sources. Every verdict cites a
+          receipt; a human makes the call.
+        </p>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
           <Link
             href="/individuals"
-            className="inline-flex items-center justify-center rounded-md border border-zinc-700 bg-[#111113] px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-500 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+            className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-100 hover:decoration-zinc-400 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
           >
-            For Individuals — $4.99 full dossier
+            Individuals
           </Link>
+          <span className="font-mono tabular-nums">{BRAND.unlockPriceLabel} per dossier</span>
+          <span aria-hidden="true" className="text-zinc-700">·</span>
           <Link
             href="/companies"
-            className="inline-flex items-center justify-center rounded-md border border-emerald-800/60 bg-emerald-950/20 px-3 py-1.5 text-xs text-emerald-300 hover:border-emerald-600 hover:text-emerald-200 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+            className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-100 hover:decoration-zinc-400 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
           >
-            For Companies &amp; VCs — From $29/mo →
+            Companies and VCs
           </Link>
-        </div>
-      </div>
+          <span className="font-mono tabular-nums">from {BRAND.proPriceLabel}</span>
+        </p>
+      </section>
 
       {/* Scan Form */}
       <div className="rounded-lg border border-zinc-800 bg-[#111113] p-5">
@@ -310,42 +297,23 @@ export default function HomePage() {
           id="how-it-works-title"
           className="text-sm font-semibold tracking-tight text-zinc-100"
         >
-          How {BRAND.name} Works
+          How {BRAND.name} works
         </h2>
-        <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {HOW_IT_WORKS_STEPS.map((step) => (
-            <li
-              key={step.title}
-              className="rounded-lg border border-zinc-800 bg-[#111113] p-4 space-y-1.5"
-            >
-              <p className="font-mono text-[11px] text-emerald-400/90">
+        <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
+          {HOW_IT_WORKS_STEPS.map((step, i) => (
+            <li key={step.title} className="space-y-1.5">
+              <p className="text-xs font-medium text-zinc-200">
+                <span className="mr-2 font-mono tabular-nums text-zinc-500">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
                 {step.title}
               </p>
-              <p className="text-xs text-zinc-400 leading-relaxed">
+              <p className="text-xs leading-relaxed text-zinc-400">
                 {step.body}
               </p>
             </li>
           ))}
         </ol>
-        <div className="rounded-lg border border-zinc-800 bg-[#111113] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-xs text-zinc-400">
-            Checking yourself or hiring at scale? Pick the plan that fits.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href="/individuals"
-              className="rounded-md border border-zinc-700 px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-500 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
-            >
-              Individuals →
-            </Link>
-            <Link
-              href="/companies"
-              className="rounded-md border border-emerald-800/60 bg-emerald-950/20 px-3 py-1.5 text-xs text-emerald-300 hover:border-emerald-600 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
-            >
-              Companies &amp; VCs →
-            </Link>
-          </div>
-        </div>
       </section>
     </div>
   );

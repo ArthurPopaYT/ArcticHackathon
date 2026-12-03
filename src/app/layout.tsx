@@ -83,10 +83,6 @@ export default function RootLayout({
                 </Link>
               ))}
             </nav>
-            <span className="hidden lg:flex ml-auto items-center gap-2 rounded-full border border-zinc-800 bg-[#111113] px-2.5 py-1 font-mono text-[10px] text-zinc-400 whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-              14 Engines · 71 Tech Dates · EU AI Act Art. 14
-            </span>
           </div>
         </header>
         <main>{children}</main>

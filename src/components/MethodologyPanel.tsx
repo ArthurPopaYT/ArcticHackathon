@@ -64,7 +64,7 @@ export default function MethodologyPanel() {
         className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
       >
         <span className="text-sm font-medium text-zinc-200">
-          How LARPQ? Scores (Zero Black-Box AI)
+          How scoring works
         </span>
         <ChevronDown
           aria-hidden="true"

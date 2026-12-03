@@ -243,7 +243,7 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
                         }
                         className="text-[11px] text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
                       >
-                        Unlock via Creem ({BRAND.unlockPriceLabel}) to inspect URLs &amp; snippets
+                        See URLs and snippets in the full dossier ({BRAND.unlockPriceLabel})
                       </button>
                     )}
                   </div>
@@ -270,10 +270,10 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
       >
         <div>
           <h2 className="text-sm font-semibold text-zinc-100">
-            Unlock Full Receipts
+            Get the full dossier
           </h2>
           <p className="mt-1 text-xs text-zinc-500">
-            Everything included with full access:
+            What the full dossier adds
           </p>
         </div>
         <ul className="space-y-1.5 text-xs text-[#A1A1AA]">

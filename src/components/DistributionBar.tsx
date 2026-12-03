@@ -28,14 +28,7 @@ export default function DistributionBar({ segments }: { segments: Segment[] }) {
               />
             ))}
       </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono text-zinc-500" aria-hidden="true">
-        {segments.map((s) => (
-          <span key={s.label} className="inline-flex items-center gap-1 tabular-nums">
-            <span className={`h-1.5 w-1.5 rounded-full ${s.className}`} />
-            {s.label} {s.value}
-          </span>
-        ))}
-      </div>
+      {/* No legend: the metric strip right below already labels every count. */}
     </div>
   );
 }
