@@ -84,6 +84,10 @@ export default function HomePage() {
     setStreamVisible(true);
     setReport(null);
     setScanError(null);
+    // New scan: drop the previous report's URL.
+    try {
+      window.history.replaceState(null, "", "/");
+    } catch {}
 
     try {
       const res = await fetch("/api/scan", {
@@ -128,6 +132,11 @@ export default function HomePage() {
               } catch {}
             }
             setReport(r);
+            // Put the report in the URL so a reload (or a shared link) opens
+            // /report/<id>, which restores it, instead of an empty home page.
+            try {
+              window.history.replaceState(null, "", `/report/${r.id}`);
+            } catch {}
           } else if (eventName === "error") {
             setScanError(
               (JSON.parse(dataStr) as { message?: string }).message ??
