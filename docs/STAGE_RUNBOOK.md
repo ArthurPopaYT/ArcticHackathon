@@ -1,4 +1,4 @@
-# Verifyr — 90-Second Stage Runbook (for Amir)
+# LARPQ? — 90-Second Stage Runbook (for Amir)
 
 > Button labels below are copied from the current `main` UI (`ScanForm.tsx`, `TeaserSummary.tsx`, `FullDossier.tsx`).
 > If Arthur renames a button, update this file — do not improvise on stage.
@@ -23,7 +23,7 @@ Creem Test Mode card: `4242 4242 4242 4242`, any future expiry, any CVC (confirm
 
 | Time | Click / action | Say (≈ words on screen-time) |
 |---|---|---|
-| **0:00–0:10** | Home page visible. No clicks. | "Hiring and investing still run on stories. In 2026 a story takes an afternoon to fake. Verifyr checks every claim and shows the receipt." |
+| **0:00–0:10** | Home page visible. No clicks. | "Hiring and investing still run on stories. In 2026 a story takes an afternoon to fake. LARPQ? checks every claim and shows the receipt." |
 | **0:10–0:25** | Click **Verified Public Builder** → **Run Proof-of-Work Scan**. Let the agent stream run. | "A real public builder. Keenable searches and fetches independent sources: GitHub, Wikipedia, conference pages." |
 | **0:25–0:32** | Point at ✅ **Verified** and the **Tier 1 · Independent** badges. | "Every claim verified, every verdict linked to its source." |
 | **0:32–0:42** | Switch to the pre-run **Private Corporate Senior** tab (Veera, fictional). Point at **Private / Unverifiable (Neutral)**. | "Closed-source Nokia engineer, fictional. 81.5 % of GitHub contributions are private, so this is neutral: zero penalty, and she gets interview questions instead." |
@@ -31,7 +31,7 @@ Creem Test Mode card: `4242 4242 4242 4242`, any future expiry, any CVC (confirm
 | **0:50–1:05** | Click **Get Full Dossier — $4.99** → Creem checkout → test card → pay. Wait for "Confirming Creem payment webhook…". | "One Creem checkout. The webhook fires and unlocks the full dossier." |
 | **1:05–1:18** | Scroll to the CS50 claim, the JunctionX claim and the **Tier 2 · Self / Paid Authority** badge. | "'Harvard graduate' is CS50x, a free online course. QuickDeploy isn't on the official winners page. The award is a paid press release." |
 | **1:18–1:25** | Scroll to **Interview Questions**, then click **Print / Save PDF**. | "Claude writes the questions to ask next. A human decides; we never score people." |
-| **1:25–1:30** | Look at the judges. | "Free teaser, $4.99 a dossier, $29 a month for recruiters and VCs, about 19 cents to make. Verifyr checks claims, not people." |
+| **1:25–1:30** | Look at the judges. | "Free teaser, $4.99 a dossier, $29 a month for recruiters and VCs, about 19 cents to make. LARPQ? checks claims, not people." |
 
 **Optional, if ahead of time at 1:18:** open **B2B & Compliance Toolkit** (bottom of the full dossier) to show the audit-certificate hash. Say: "Every dossier ships with an audit certificate built for human oversight under EU AI Act Article 14." If it's slow, skip it and mention it in Q&A.
 

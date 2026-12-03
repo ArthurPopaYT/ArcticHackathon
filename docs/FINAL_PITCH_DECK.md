@@ -1,4 +1,4 @@
-# Verifyr — Final 5-Slide Deck (1:30 live pitch)
+# LARPQ? — Final 5-Slide Deck (1:30 live pitch)
 
 > Source of truth for every number on stage. Each stat is tied to something a judge can check in the repo or app.
 > Demo people: **Mitchell Hashimoto** (real, public facts only) · **Veera Kuvitelma (fictional)** · **Alex Larper (fictional)** — always say "fictional".
@@ -21,14 +21,14 @@
 ## Slide 1 — Anyone can fake a track record now
 - AI writes the CV, the "Harvard grad" bio and the "Founder of the Year" press release in an afternoon.
 - Startups, VCs and agency buyers still sign on claims nobody checks.
-- **Say (≈18 s):** "Hiring and investing still run on stories. In 2026 a story takes an afternoon to fake. Verifyr checks every claim, and shows you the receipt."
+- **Say (≈18 s):** "Hiring and investing still run on stories. In 2026 a story takes an afternoon to fake. LARPQ? checks every claim, and shows you the receipt."
 
 ## Slide 2 — Today's checks fail both ways
 - **AI detectors:** a black-box "72% fake" score. No evidence, no appeal, and it fails the human-oversight test of the EU AI Act, Article 14.
 - **GitHub stalking:** **81.5%** of contributions are private (GitHub Octoverse 2025), so honest senior engineers look empty.
 - **Say:** "Detectors accuse without evidence. GitHub is blind to private work. Buyers need proof they can defend."
 
-## Slide 3 — How Verifyr works
+## Slide 3 — How LARPQ? works
 1. **Extract.** Claude turns a CV, bio or LinkedIn PDF into atomic claims.
 2. **Search and fetch.** **Keenable** finds independent sources for each claim; registries (Finnish PRH, SEC EDGAR, Wayback) anchor dates.
 3. **Tier.** Tier 1 independent · Tier 2 self-published / **paid PR wire** · Tier 3 contradicts.
@@ -46,7 +46,7 @@
 ## Slide 5 — Live demo / why us
 - Mitchell ✅ → Veera ⚪ zero penalty → Alex ❌ → **Creem $4.99 checkout → webhook unlocks the dossier** → audit certificate.
 - Why us: evidence, not scores · Keenable and Creem are the core loop, not add-ons · margin from scan one.
-- **Close:** "Verifyr doesn't judge people. It checks claims."
+- **Close:** "LARPQ? doesn't judge people. It checks claims."
 
 ---
 

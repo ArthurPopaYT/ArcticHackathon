@@ -1,5 +1,5 @@
 export const BRAND = {
-  name: "Verifyr",
+  name: "LARPQ?",
   tagline: "Proof-of-work verification, backed by receipts.",
   unlockPriceLabel: "$4.99",
   proPriceLabel: "$29/mo",

@@ -1,5 +1,5 @@
 /**
- * Verifyr — VC / Hiring-Manager candidate comparison (Pro).
+ * LARPQ? — VC / Hiring-Manager candidate comparison (Pro).
  *
  * compareDossiers(reports) builds a side-by-side matrix from several ScanReports.
  * Design rules (legal + fairness):
@@ -211,7 +211,7 @@ function cell(s: string): string {
 export function exportComparisonMarkdown(reports: ScanReport[]): string {
   const m = compareDossiers(reports);
   const out: string[] = [
-    `# Verifyr Candidate Comparison`,
+    `# LARPQ? Candidate Comparison`,
     "",
     `_${m.candidateCount} candidate${m.candidateCount === 1 ? "" : "s"} · generated ${m.generatedAt.slice(0, 16).replace("T", " ")} UTC_`,
     "",

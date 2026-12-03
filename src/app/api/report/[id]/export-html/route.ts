@@ -42,7 +42,7 @@ async function handleExport(id: string, sealedReport?: string) {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
-      "X-Verifyr-Export-Mode": report.unlockPlan === "PRO" ? "pro" : "test-mode-demo",
+      "X-LARPQ?-Export-Mode": report.unlockPlan === "PRO" ? "pro" : "test-mode-demo",
     },
   });
 }

@@ -1,5 +1,5 @@
 /**
- * Verifyr — Recruiter / VC Pro post-scan workflows.
+ * LARPQ? — Recruiter / VC Pro post-scan workflows.
  *
  *  - generateReferenceCheckKit(report): neutral back-channel questions + copy-ready outreach
  *    email for every PRIVATE_UNVERIFIABLE (closed-source / NDA) claim.
@@ -70,7 +70,7 @@ export interface ReferenceCheckItem {
   organisation: string | null;
   /** Neutral, open-ended questions for a former manager / peer. */
   questions: string[];
-  /** Verifyr follow-ups already on the claim (REFERENCE_CHECK / TECHNICAL_PROBE), neutralised. */
+  /** LARPQ? follow-ups already on the claim (REFERENCE_CHECK / TECHNICAL_PROBE), neutralised. */
   suggestedFromDossier: string[];
 }
 
@@ -169,7 +169,7 @@ export function generateReferenceCheckKit(report: ScanReport, opts: SenderOption
     guidance: [
       "Ask open questions and let the referee describe the work. Do not read the candidate's claims back as statements to confirm.",
       "Private / NDA work carries zero penalty. A referee being unable to share details is not a negative signal.",
-      "Record answers in the Verifyr scorecard; a human makes the final decision.",
+      "Record answers in the LARPQ? scorecard; a human makes the final decision.",
     ],
   };
 }
