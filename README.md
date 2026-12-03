@@ -44,7 +44,7 @@ All demo personas except the public builder are fictional. We checked that their
 Every claim is checked against what Keenable finds, so without Keenable there are no receipts.
 - **Search** (`searchWeb`): Claude plans targeted queries per claim, and Keenable runs them (max 3 concurrent).
 - **Fetch** (`fetchPage`): Keenable retrieves each candidate source for evidence and paid-PR signals (PR-wire domains, "sponsored" markers).
-- **Historical check** (`timeMachineSearch`): checks dated claims against past snapshots, cross-checked with the Wayback Machine's first capture. The Time Machine endpoint was not enabled on our key during the event. When it is unavailable, the check is reported as *not checked, no penalty*, never as a failure.
+- **Historical check** ([`time-machine-audit.ts`](src/lib/time-machine-audit.ts)): "Did this exist when the candidate says it did?" It uses Keenable Time Machine snapshots when they are enabled. Time Machine was not enabled on our key during the event, so it falls back to Keenable search with a `published_before` filter. That returns the earliest dated mention as a receipt (e.g. a 2010 Vagrant mention for a 2010 claim). No dated mention is *neutral, no penalty*, and it is cross-checked with the Wayback Machine's first capture.
 
 Code: [`src/lib/keenable.ts`](src/lib/keenable.ts), orchestrated in [`src/lib/verifier.ts`](src/lib/verifier.ts).
 
