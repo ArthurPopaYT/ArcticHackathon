@@ -62,6 +62,14 @@ const SHARED_HOSTS = new Set([
   "accesswire.com",
   "businesswire.com",
   "einpresswire.com",
+  // Aggregators: their domain age says nothing about the candidate's company.
+  "crunchbase.com",
+  "wikipedia.org",
+  "wellfound.com",
+  "angel.co",
+  "producthunt.com",
+  "pitchbook.com",
+  "dealroom.co",
 ]);
 
 const HARD_OUTAGE_PATTERN =
@@ -294,7 +302,8 @@ export async function runVerificationPipeline(
         const audit = await runMultiPointTimeMachineAudit(
           check.target || check.query,
           claimedStartYear,
-          process.env.KEENABLE_API_KEY ?? ""
+          process.env.KEENABLE_API_KEY ?? "",
+          { subjectName: input.name }
         );
         timeMachineQueries += audit.snapshots.filter((s) => !s.error).length;
 
