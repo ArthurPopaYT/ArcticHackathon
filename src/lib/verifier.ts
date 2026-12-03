@@ -48,6 +48,7 @@ import { computeScanTelemetry } from "./telemetry";
 import { getFallbackReport } from "./demo-fallback";
 import { applyThirdPartyPrivacy, containsNamePhrase, isPersonProfileUrl, urlWords } from "./third-party-privacy";
 import { isUnlawfulInterviewQuestion } from "./claim-scope";
+import { applyNamesakeGuard } from "./namesake-guard";
 import { DEMO_PRESETS } from "@/config/presets";
 
 const SHARED_HOSTS = new Set([
@@ -737,16 +738,31 @@ export async function runVerificationPipeline(
       });
     }
 
+    // Namesake guard: the evaluator saw every search result, including pages the
+    // two-signal partition rejected. Receipts about someone else who shares the
+    // candidate's name are removed, never used as evidence either way.
+    const guard = applyNamesakeGuard(input, dossier.claims, [
+      ...ambiguousUrls,
+      ...deterministicSkipped.map((s) => s.url),
+    ]);
+    if (guard.removedCount > 0) {
+      emitAndLog(
+        "VERIFY",
+        `Namesake guard: ${guard.removedCount} receipt(s) about other people sharing the candidate's name removed` +
+          (guard.neutralizedClaims ? `, ${guard.neutralizedClaims} claim(s) left neutral.` : ".")
+      );
+    }
+
     // Merge deterministic skipped sources (deduplicate by url)
     const skippedByUrl = new Map<string, SkippedSource>();
     for (const s of dossier.skippedSources) skippedByUrl.set(s.url, s);
-    for (const s of deterministicSkipped) {
+    for (const s of [...deterministicSkipped, ...guard.moved]) {
       if (!skippedByUrl.has(s.url)) skippedByUrl.set(s.url, s);
     }
     // Third-party privacy: drop unrelated search noise, withhold other people's names.
     const privacy = applyThirdPartyPrivacy(
       input,
-      { claims: dossier.claims, skippedSources: Array.from(skippedByUrl.values()), summary: dossier.summary },
+      { claims: guard.claims, skippedSources: Array.from(skippedByUrl.values()), summary: dossier.summary },
       snippetByUrl
     );
     const mergedSkippedSources = privacy.skippedSources;
@@ -773,8 +789,13 @@ export async function runVerificationPipeline(
     const paidAuthorityDetected =
       dossier.paidAuthorityDetected || syndicationWarnings.length > 0 || linkGraph.paidPrRisk;
 
+    // Counts follow the final claims (the namesake guard can move a claim to neutral).
     const mergedSummary = {
       ...privacy.summary,
+      totalClaims: privacy.claims.length,
+      verifiedCount: privacy.claims.filter((c) => c.bucket === "VERIFIED").length,
+      privateUnverifiableCount: privacy.claims.filter((c) => c.bucket === "PRIVATE_UNVERIFIABLE").length,
+      contradictedCount: privacy.claims.filter((c) => c.bucket === "CONTRADICTED").length,
       namesakeSkippedCount: mergedSkippedSources.filter((s) => s.reason === "AMBIGUOUS_NAMESAKE").length,
       loginGatedSkippedCount: mergedSkippedSources.filter((s) => s.reason === "LOGIN_GATED").length,
       paidAuthorityCount: dossier.claims.filter((c) => c.paidAuthorityFlag).length,
