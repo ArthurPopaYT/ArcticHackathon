@@ -1,4 +1,4 @@
-// End-to-end security / paywall / Creem webhook idempotency audit for LARPQ?.
+// End-to-end security / paywall / Creem webhook idempotency audit for LARPQ?
 //
 // Run:   npx tsx scripts/e2e-audit.ts
 // No HTTP server required — route handlers are invoked directly with NextRequest.
