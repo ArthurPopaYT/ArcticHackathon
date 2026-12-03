@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import TeaserSummary from "@/components/TeaserSummary";
 import FullDossier from "@/components/FullDossier";
-import AgentStream from "@/components/AgentStream";
+import ForensicMissionControl from "@/components/ForensicMissionControl";
 import type { TeaserReport, ScanReport } from "@/types/dossier";
 
 type AnyReport = TeaserReport | ScanReport;
@@ -117,7 +117,13 @@ function ReportView() {
         (err as { error?: string })?.error ?? `HTTP ${res.status}`
       );
     }
-    return res.json() as Promise<AnyReport>;
+    const data = (await res.json()) as AnyReport;
+    if (data.sealedReport) {
+      try {
+        sessionStorage.setItem(`verifyr_sealed_${id}`, data.sealedReport);
+      } catch {}
+    }
+    return data;
   }
 
   // Initial load
@@ -221,9 +227,10 @@ function ReportView() {
             Agent log ({report.streamLog.length} steps)
           </summary>
           <div className="mt-2">
-            <AgentStream
+            <ForensicMissionControl
               events={report.streamLog}
               isRunning={report.status === "RUNNING"}
+              subjectName={report.input.name}
             />
           </div>
         </details>
@@ -248,7 +255,7 @@ function ReportView() {
 
 export default function ReportPage() {
   return (
-    <div className="max-w-3xl mx-auto px-5 py-10 overflow-x-hidden">
+    <div className="max-w-5xl mx-auto px-5 py-10 overflow-x-hidden">
       <Suspense fallback={<ReportSkeleton />}>
         <ReportView />
       </Suspense>

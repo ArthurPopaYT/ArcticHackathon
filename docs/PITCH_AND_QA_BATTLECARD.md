@@ -1,4 +1,4 @@
-# Verifyr — Pitch & Q&A Battlecard (for Amir) · v1 (superseded)
+# LARPQ? — Pitch & Q&A Battlecard (for Amir) · v1 (superseded)
 
 > ⚠️ **Superseded by `docs/FINAL_PITCH_DECK.md`** (live-app numbers: ~$0.19 COGS / ~84% margin, Mitchell / Veera / Alex presets).
 > Keep this file only for the extra Q&A answers below; where numbers differ, the final deck wins.
@@ -25,14 +25,14 @@
 ### Slide 1 — Anyone can fake a track record now
 - AI writes the CV, the "Harvard grad" bio and the "Founder of the Year" press release in an afternoon.
 - Startups, VCs and agency buyers write cheques on claims nobody checks.
-- **Say:** "Hiring and investing still run on stories. In 2026 a story takes an afternoon to fake. Verifyr checks every claim — and shows you the receipt."
+- **Say:** "Hiring and investing still run on stories. In 2026 a story takes an afternoon to fake. LARPQ? checks every claim — and shows you the receipt."
 
 ### Slide 2 — Today's checks fail both ways
 - **AI detectors:** a black-box "72% fake" score — no evidence, no appeal, GDPR exposure.
 - **GitHub stalking:** 81.5% of contributions are private (Octoverse 2025) — honest senior engineers look empty.
 - **Say:** "Detectors accuse without evidence. GitHub is blind to private work. Buyers need proof they can defend."
 
-### Slide 3 — How Verifyr works
+### Slide 3 — How LARPQ? works
 1. **Extract** — Claude turns a CV/bio into atomic claims.
 2. **Search & fetch** — **Keenable** finds independent sources for each claim.
 3. **Tier the evidence** — Tier 1 independent · Tier 2 self-published / **paid PR wire** · Tier 3 contradicts.
@@ -49,7 +49,7 @@
 ### Slide 5 — Live demo / why us
 - Linus ✅ → Maria ⚪ zero penalty → Alex ❌ → **Creem $4.99 checkout → webhook unlocks dossier** → print / compare.
 - Why us: evidence not scores · both sponsors in the core loop · margin from day one.
-- **Close:** "Verifyr doesn't judge people. It checks claims."
+- **Close:** "LARPQ? doesn't judge people. It checks claims."
 
 ---
 

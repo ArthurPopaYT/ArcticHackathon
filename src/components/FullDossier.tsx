@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ScanReport, ClaimCategory } from "@/types/dossier";
+import type {
+  ScanReport,
+  ClaimCategory,
+  AtomicClaim,
+  VerdictBucket,
+} from "@/types/dossier";
+import EvidenceGraph from "@/components/EvidenceGraph";
+import InteractiveTimeline from "@/components/InteractiveTimeline";
+import DistributionBar from "@/components/DistributionBar";
+
+type ClaimFilter = "ALL" | VerdictBucket | "FLAGGED";
 import { exportDossierToMarkdown } from "@/lib/export-dossier";
 import { isFallbackReport } from "@/lib/demo-fallback";
 import {
@@ -111,11 +121,13 @@ function ComplianceToolkit({ report }: { report: ScanReport }) {
     requested.current = true;
     setLoadState("loading");
     try {
-      let sealedReport: string | null = null;
-      try {
-        sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
-      } catch {
-        // sessionStorage unavailable — server store only
+      let sealedReport: string | null = report.sealedReport ?? null;
+      if (!sealedReport) {
+        try {
+          sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
+        } catch {
+          // sessionStorage unavailable — server store only
+        }
       }
       const res = await fetch(`/api/report/${report.id}/compliance`, {
         method: "POST",
@@ -293,6 +305,35 @@ export default function FullDossier({ report }: { report: ScanReport }) {
   const { summary, claims, skippedSources, identityWarnings } = report;
   const paidOrTimelineFlags =
     summary.paidAuthorityCount + summary.timelineMismatchCount;
+  const [selectedFilter, setSelectedFilter] = useState<ClaimFilter>("ALL");
+
+  const isFlagged = (c: AtomicClaim) =>
+    c.paidAuthorityFlag || c.timeMachineDiff?.mismatch === true;
+  const flaggedClaimsCount = claims.filter(isFlagged).length;
+  const visibleClaims = claims.filter((c) =>
+    selectedFilter === "ALL"
+      ? true
+      : selectedFilter === "FLAGGED"
+        ? isFlagged(c)
+        : c.bucket === selectedFilter
+  );
+  const filterOptions: {
+    key: ClaimFilter;
+    label: string;
+    count: number;
+    dot: string;
+  }[] = [
+    { key: "ALL", label: "All", count: claims.length, dot: "bg-zinc-300" },
+    { key: "VERIFIED", label: "Verified", count: summary.verifiedCount, dot: "bg-emerald-500" },
+    {
+      key: "PRIVATE_UNVERIFIABLE",
+      label: "Private · Neutral",
+      count: summary.privateUnverifiableCount,
+      dot: "bg-zinc-500",
+    },
+    { key: "CONTRADICTED", label: "Contradicted", count: summary.contradictedCount, dot: "bg-rose-500" },
+    { key: "FLAGGED", label: "Flagged", count: flaggedClaimsCount, dot: "bg-amber-500" },
+  ];
 
   useEffect(() => {
     return () => {
@@ -328,7 +369,7 @@ export default function FullDossier({ report }: { report: ScanReport }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `verifyr-dossier-${report.id}.md`;
+    a.download = `larpq-dossier-${report.id}.md`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -337,11 +378,13 @@ export default function FullDossier({ report }: { report: ScanReport }) {
     if (isPrinting) return;
     setIsPrinting(true);
     try {
-      let sealedReport: string | null = null;
-      try {
-        sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
-      } catch {
-        // sessionStorage unavailable — server store only
+      let sealedReport: string | null = report.sealedReport ?? null;
+      if (!sealedReport) {
+        try {
+          sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
+        } catch {
+          // sessionStorage unavailable — server store only
+        }
       }
       const res = await fetch(`/api/report/${report.id}/export-html`, {
         method: "POST",
@@ -438,6 +481,15 @@ export default function FullDossier({ report }: { report: ScanReport }) {
         </p>
       </div>
 
+      <DistributionBar
+        segments={[
+          { label: "Verified", value: summary.verifiedCount, className: "bg-emerald-500" },
+          { label: "Private · Neutral", value: summary.privateUnverifiableCount, className: "bg-zinc-500" },
+          { label: "Contradicted", value: summary.contradictedCount, className: "bg-rose-500" },
+          { label: "Flags", value: paidOrTimelineFlags, className: "bg-amber-500" },
+        ]}
+      />
+
       {/* Metric strip — gap-px over zinc-800 yields uniform 1px hairlines */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-zinc-800 rounded-lg overflow-hidden border border-zinc-800">
         <MetricCell value={summary.verifiedCount} label="Verified" />
@@ -461,6 +513,16 @@ export default function FullDossier({ report }: { report: ScanReport }) {
           {telemetry.durationSeconds.toFixed(1)}s
         </p>
       )}
+
+      <EvidenceGraph
+        mode="full"
+        report={report}
+        onSelectClaimId={(id) => {
+          if (id) setSelectedFilter("ALL");
+        }}
+      />
+
+      <InteractiveTimeline report={report} />
 
       {/* Identity & Paid Authority Warnings */}
       {(identityWarnings.length > 0 || report.paidAuthorityDetected) && (
@@ -513,10 +575,34 @@ export default function FullDossier({ report }: { report: ScanReport }) {
       {/* Claim-by-Claim Receipts */}
       {claims.length > 0 && (
         <div className="space-y-4">
+          <div className="flex flex-wrap gap-2 no-print" role="group" aria-label="Filter claims by verdict">
+            {filterOptions.map((opt) => {
+              const active = selectedFilter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedFilter(opt.key)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
+                    active
+                      ? "border-zinc-400 bg-zinc-800 text-zinc-100"
+                      : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${opt.dot}`} aria-hidden="true" />
+                  {opt.label} ({opt.count})
+                </button>
+              );
+            })}
+          </div>
           <h2 className="text-sm font-medium text-zinc-300">
             Claim-by-Claim Receipts
           </h2>
-          {claims.map((claim) => (
+          {visibleClaims.length === 0 && (
+            <p className="text-xs text-zinc-600">No claims match this filter.</p>
+          )}
+          {visibleClaims.map((claim) => (
             <div
               key={claim.id}
               className="rounded-lg border border-zinc-800 bg-[#111113] divide-y divide-zinc-800"

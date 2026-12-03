@@ -28,6 +28,8 @@ export interface TimeMachineSnapshot {
   acquiredAt?: string;
   /** Set when this probe could not run (403, timeout, network, HTTP error). */
   error?: string;
+  /** "published_before" when the probe used Keenable search with a date filter instead of Time Machine. */
+  via?: "time_machine" | "published_before";
 }
 
 export interface TimeMachineAuditResult {
@@ -172,6 +174,138 @@ async function probe(
   }
 }
 
+/**
+ * Fallback when Time Machine is not enabled on the key: Keenable /v1/search with a
+ * published_before filter. It answers "was this mentioned publicly before date X?"
+ * using each result's own publication date. A URL target is searched by its host
+ * and path words, restricted to that site.
+ */
+async function probePublishedBefore(
+  target: string,
+  asOfIso: string,
+  apiKey: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number
+): Promise<ProbeOutcome> {
+  let query = target;
+  let site: string | undefined;
+  if (isUrl(target)) {
+    try {
+      const u = new URL(target.trim());
+      site = u.hostname.replace(/^www\./, "");
+      const words = u.pathname.split(/[^A-Za-z0-9]+/).filter((w) => w.length > 2).join(" ");
+      query = words || site;
+    } catch {
+      // keep raw target as the query
+    }
+  }
+  try {
+    const res = await fetchImpl(`${BASE_URL}/v1/search`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      body: JSON.stringify({
+        query,
+        published_before: asOfIso.slice(0, 10),
+        max_results: 3,
+        snippet_max_length: 300,
+        ...(site ? { site } : {}),
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      return {
+        kind: "error",
+        notEnabled: false,
+        snapshot: { asOfIso, foundInIndex: false, error: `SEARCH_HTTP_${res.status}`, via: "published_before" },
+      };
+    }
+    const payload = (await res.json()) as { results?: Array<Record<string, unknown>> };
+    const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+    const results = Array.isArray(payload.results) ? payload.results : [];
+    // Keep only results whose own date really is before the probe point.
+    const cutoff = Date.parse(asOfIso);
+    const dated = results.filter((r) => {
+      const d = Date.parse(str(r.published_at) ?? str(r.published) ?? "");
+      if (!Number.isFinite(d) || d > cutoff) return false;
+      // Free-text targets: the result must mention most of the query's words,
+      // so a generic company page cannot "confirm" an individual's claim.
+      if (!site) {
+        const want = Array.from(tokens(query)).filter((t) => t.length > 3);
+        if (want.length > 0) {
+          const have = tokens(`${str(r.title) ?? ""} ${str(r.snippet) ?? ""} ${str(r.url) ?? ""}`);
+          const hits = want.filter((t) => have.has(t)).length;
+          if (hits / want.length < 0.67) return false;
+        }
+      }
+      return true;
+    });
+    dated.sort((a, b) => Date.parse(String(a.published_at ?? a.published)) - Date.parse(String(b.published_at ?? b.published)));
+    const first = dated[0];
+    return {
+      kind: "ok",
+      snapshot: {
+        asOfIso,
+        foundInIndex: !!first,
+        url: str(first?.url),
+        title: str(first?.title),
+        snippet: str(first?.snippet)?.slice(0, 300),
+        acquiredAt: str(first?.published_at) ?? str(first?.published),
+        via: "published_before",
+      },
+    };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : "";
+    return {
+      kind: "error",
+      notEnabled: false,
+      snapshot: {
+        asOfIso,
+        foundInIndex: false,
+        error: name === "TimeoutError" || name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR",
+        via: "published_before",
+      },
+    };
+  }
+}
+
+async function runPublishedBeforeAudit(
+  target: string,
+  claimedStartYear: number,
+  probes: string[],
+  apiKey: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number
+): Promise<TimeMachineAuditResult> {
+  // Only the claimed year and the year after matter for "evidence existed back then".
+  const early = probes.slice(0, 2);
+  const outcomes = await Promise.all(early.map((p) => probePublishedBefore(target, p, apiKey, fetchImpl, timeoutMs)));
+  const snapshots = outcomes.map((o) => o.snapshot);
+  const found = snapshots.find((s) => s.foundInIndex);
+  if (found) {
+    return {
+      target,
+      claimedStartYear,
+      snapshots,
+      verdict: "CONSISTENT",
+      summary:
+        `Keenable search (published before ${found.asOfIso.slice(0, 10)}) found a dated mention: ` +
+        `"${found.title ?? found.url ?? "untitled"}"${found.acquiredAt ? `, published ${found.acquiredAt.slice(0, 10)}` : ""}. ` +
+        `Consistent with the claimed start in ${claimedStartYear}.`,
+    };
+  }
+  const allFailed = outcomes.every((o) => o.kind === "error");
+  return {
+    target,
+    claimedStartYear,
+    snapshots,
+    verdict: "UNAVAILABLE",
+    summary: allFailed
+      ? "Historical check failed (Time Machine not enabled, dated search unavailable). Not checked; no penalty applied."
+      : `No dated public mention before the end of ${claimedStartYear + 1} found via Keenable search. ` +
+        `Absence of evidence is not evidence: not penalised; ask the candidate for early proof.`,
+  };
+}
+
 export async function runMultiPointTimeMachineAudit(
   targetUrlOrQuery: string,
   claimedStartYear: number,
@@ -198,6 +332,10 @@ export async function runMultiPointTimeMachineAudit(
   for (const asOfIso of probes) {
     const outcome = await probe(target, asOfIso, apiKey, fetchImpl, timeoutMs);
     outcomes.push(outcome);
+    // Time Machine off on this key (403): use dated Keenable search instead.
+    if (outcome.kind === "error" && (outcome.notEnabled || outcome.snapshot.error?.startsWith("HTTP_403"))) {
+      return runPublishedBeforeAudit(target, claimedStartYear, probes, apiKey, fetchImpl, timeoutMs);
+    }
     // Stop early if the feature is off: the other probes would fail the same way.
     if (outcome.kind === "error" && outcome.notEnabled) {
       for (const rest of probes.slice(outcomes.length)) {

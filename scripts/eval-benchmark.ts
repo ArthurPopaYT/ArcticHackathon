@@ -363,7 +363,7 @@ function runGuardrails(): { passed: number; total: number; failures: string[] } 
 const pct = (n: number, d: number) => (d === 0 ? "n/a" : `${((100 * n) / d).toFixed(0)}%`);
 
 async function main(): Promise<void> {
-  console.log(`Verifyr eval benchmark · reference date ${NOW.toISOString().slice(0, 10)} · ${TECH_RELEASES.length} tech release dates${OFFLINE ? " · OFFLINE" : ""}\n`);
+  console.log(`LARPQ? eval benchmark · reference date ${NOW.toISOString().slice(0, 10)} · ${TECH_RELEASES.length} tech release dates${OFFLINE ? " · OFFLINE" : ""}\n`);
   const live = await runLiveLookups();
   if (!OFFLINE) {
     const avail = (rs: Array<{ status: string } | null>) => (rs.some((r) => r?.status === "UNAVAILABLE") ? "partly unavailable" : "ok");

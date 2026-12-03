@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import ScanForm from "@/components/ScanForm";
-import AgentStream from "@/components/AgentStream";
+import ForensicMissionControl from "@/components/ForensicMissionControl";
 import TeaserSummary from "@/components/TeaserSummary";
 import FullDossier from "@/components/FullDossier";
 import MethodologyPanel from "@/components/MethodologyPanel";
@@ -33,6 +33,7 @@ export default function HomePage() {
   const [streamVisible, setStreamVisible] = useState(false);
   const [report, setReport] = useState<AnyReport | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [activeSubjectName, setActiveSubjectName] = useState<string>("");
 
   useEffect(() => {
     fetch("/api/config")
@@ -57,6 +58,7 @@ export default function HomePage() {
 
   async function handleScan(input: ScanInput) {
     setIsScanning(true);
+    setActiveSubjectName(input.name);
     setStreamEvents([]);
     setStreamVisible(true);
     setReport(null);
@@ -143,7 +145,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-5 py-10 space-y-8">
+    <div className="max-w-5xl mx-auto px-5 py-10 space-y-8">
       {/* Setup banner */}
       {!bannerDismissed && missingCapabilities.length > 0 && (
         <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 px-4 py-3 flex items-start justify-between gap-3">
@@ -165,15 +167,32 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Header */}
-      <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
-          Check proof of work before you hire or invest.
-        </h1>
-        <p className="text-sm text-zinc-400">
-          Cross-checks public commits, corporate timelines, and paid PR claims
-          against verifiable web sources.
-        </p>
+      {/* Hero band */}
+      <div className="bg-forensic-grid rounded-xl border border-zinc-800/80 px-5 py-6 sm:px-6 space-y-4">
+        <div className="space-y-1.5">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-50">
+            Check proof of work before you hire or invest.
+          </h1>
+          <p className="text-sm text-zinc-400 max-w-2xl">
+            Cross-checks public commits, registries, historical snapshots and
+            paid PR claims against independent sources. Every verdict cites a
+            receipt; a human makes the call.
+          </p>
+        </div>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-[11px] text-zinc-500">
+          {[
+            "14 Forensic Engines",
+            "71 Tech Release Dates",
+            "Tier 1–3 Grading",
+            "~$0.19 / Scan",
+            "Human-Only Art. 14",
+          ].map((item) => (
+            <li key={item} className="inline-flex items-center gap-1.5">
+              <span className="h-1 w-1 rounded-full bg-emerald-500/80" aria-hidden="true" />
+              {item}
+            </li>
+          ))}
+        </ul>
       </div>
 
       {/* Scan Form */}
@@ -208,7 +227,11 @@ export default function HomePage() {
             )}
           </div>
           {streamVisible && (
-            <AgentStream events={streamEvents} isRunning={isScanning} />
+            <ForensicMissionControl
+              events={streamEvents}
+              isRunning={isScanning}
+              subjectName={activeSubjectName}
+            />
           )}
         </div>
       )}

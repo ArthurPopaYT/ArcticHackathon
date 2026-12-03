@@ -34,6 +34,7 @@ import {
 import {
   checkFinnishPrhCompany,
   checkSecEdgarEntity,
+  normalizeCompanyName,
   checkWaybackFirstCapture,
   toAnchorDates,
   type PrhCompanyResult,
@@ -64,7 +65,7 @@ const SHARED_HOSTS = new Set([
 ]);
 
 const HARD_OUTAGE_PATTERN =
-  /API_KEY|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|TimeoutError|fetch failed|overloaded|502|503|504|429|authentication_error|EAI_AGAIN/i;
+  /API_KEY|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|TimeoutError|fetch failed|overloaded|502|503|504|429|authentication_error|EAI_AGAIN|EVALUATION_UNPARSEABLE/i;
 
 function normalizePresetName(s: string | undefined): string {
   return (s ?? "").replace(/\(fictional\)/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -486,11 +487,20 @@ export async function runVerificationPipeline(
     }
 
     const foundPackages = (packagesResult ?? []).filter((p) => p.status === "FOUND");
-    if (foundPackages.length > 0) {
+    // A package that merely shares a name with a project term ("rust", "engineering")
+    // says nothing about the candidate: only packages they maintain are receipts.
+    const maintainedPackages = foundPackages.filter((p) => p.candidateIsMaintainer);
+    if (maintainedPackages.length > 0) {
       emitAndLog(
         "SEARCH",
-        `Package registries: ${foundPackages.length} match(es) on npm/PyPI`,
-        foundPackages.map((p) => `${p.registry}:${p.packageName}${p.candidateIsMaintainer ? " (maintainer)" : ""}`).join(", ")
+        `Package registries: ${maintainedPackages.length} package(s) maintained by the candidate`,
+        maintainedPackages.map((p) => `${p.registry}:${p.packageName}`).join(", ")
+      );
+    } else if (foundPackages.length > 0) {
+      emitAndLog(
+        "SEARCH",
+        "Package registries: no packages maintained by the candidate (neutral)",
+        `${foundPackages.length} name-only match(es) by other maintainers ignored.`
       );
     }
 
@@ -521,11 +531,25 @@ export async function runVerificationPipeline(
       );
     }
     if (secResult?.status === "FOUND") {
-      emitAndLog(
-        "SEARCH",
-        `SEC EDGAR: ${secResult.filings.length} filing(s)${secResult.entities[0] ? ` by ${secResult.entities[0]}` : ""}`,
-        secResult.note
-      );
+      // Full-text search also hits other companies' filings that merely mention the name.
+      const wanted = normalizeCompanyName(secResult.query);
+      const own = secResult.filings.filter((f) => {
+        const n = normalizeCompanyName(f.entityName);
+        return !!wanted && !!n && (n === wanted || n.startsWith(`${wanted} `) || wanted.startsWith(`${n} `));
+      });
+      if (own.length > 0) {
+        emitAndLog(
+          "SEARCH",
+          `SEC EDGAR: ${own.length} filing(s) by ${own[0].entityName}`,
+          `Earliest ${own[0].fileDate || "?"}. ${secResult.searchUrl}`
+        );
+      } else {
+        emitAndLog(
+          "SEARCH",
+          `SEC EDGAR: no filings by ${secResult.query} (neutral)`,
+          `Only other companies' filings mention the name (${secResult.entities.slice(0, 2).join(", ")}). Most non-US companies never file with the SEC.`
+        );
+      }
     }
     if (waybackResult?.status === "FOUND" && waybackResult.firstCapture) {
       emitAndLog(
@@ -588,6 +612,12 @@ export async function runVerificationPipeline(
     });
     claudeInputTokens += dossier.usage?.inputTokens ?? 0;
     claudeOutputTokens += dossier.usage?.outputTokens ?? 0;
+
+    // An unparseable evaluation is an outage, not an empty dossier: let the catch
+    // below serve the cached snapshot for demo presets instead of "0 claims".
+    if (dossier.claims.length === 0 && dossier.summary.headline === "Evaluation failed") {
+      throw new Error("EVALUATION_UNPARSEABLE: Claude dossier response could not be parsed (likely truncated).");
+    }
 
     // ── Deterministic registry / LinkedIn warnings ────────────────────────────
     const registryWarnings: IdentityWarning[] = [];

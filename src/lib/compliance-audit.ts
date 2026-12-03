@@ -1,5 +1,5 @@
 /**
- * Verifyr — Human-in-the-Loop compliance audit (EU AI Act / GDPR support tooling).
+ * LARPQ? — Human-in-the-Loop compliance audit (EU AI Act / GDPR support tooling).
  *
  *  - generateComplianceCertificate(report): tamper-evident audit certificate with a SHA-256
  *    hash over every checked URL + timestamp, attestations DERIVED from the report (not
@@ -106,7 +106,7 @@ export function canonicalJson(value: unknown): string {
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Every URL Verifyr checked (evidence, historical checks, neutral skips) with its timestamp. */
+/** Every URL LARPQ? checked (evidence, historical checks, neutral skips) with its timestamp. */
 export function buildEvidenceBundle(report: ScanReport): EvidenceBundleEntry[] {
   const entries: EvidenceBundleEntry[] = [];
   for (const claim of report.claims) {
@@ -217,7 +217,7 @@ export const ART_14_NOTICE =
   "Human oversight (EU AI Act, Regulation (EU) 2024/1689, Art. 14): this dossier is decision support only. " +
   "It lists public evidence, its source tier and open questions. A natural person must review the evidence, " +
   "may disregard or override any finding, and makes every hiring, investment or contracting decision. " +
-  "Verifyr does not rank, score, accept or reject people.";
+  "LARPQ? does not rank, score, accept or reject people.";
 
 const GDPR_NOTICES: string[] = [
   "GDPR Art. 22: no decision with legal or similarly significant effect is taken solely by automated processing.",

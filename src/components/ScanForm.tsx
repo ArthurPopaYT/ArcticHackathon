@@ -18,10 +18,16 @@ const focusRing =
 
 const inputClass = `w-full bg-[#111113] border border-zinc-700 rounded-md px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 ${focusRing} transition-colors`;
 
-const presetBase = `px-3 py-1.5 text-xs rounded-md border transition-colors ${focusRing}`;
+const presetBase = `block w-full text-left px-3 py-2.5 rounded-md border transition-colors min-w-0 ${focusRing}`;
 const presetIdle =
-  "bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100";
-const presetActive = "border-zinc-400 bg-zinc-800 text-zinc-100";
+  "bg-zinc-900/60 border-zinc-800 hover:bg-zinc-800/60 hover:border-zinc-700";
+const presetActive = "border-zinc-400 bg-zinc-800/80";
+
+const presetDot: Record<string, string> = {
+  "verified-builder": "bg-emerald-400",
+  "private-corporate": "bg-zinc-400",
+  "paid-pr-larp": "bg-rose-400",
+};
 
 export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -183,7 +189,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
       {/* Demo Preset Quick-fill */}
       <div>
         <p className="text-xs text-zinc-500 mb-2">Demo presets</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {DEMO_PRESETS.map((preset) => {
             const active = activePresetId === preset.id;
             return (
@@ -195,7 +201,20 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
                 aria-pressed={active}
                 className={`${presetBase} ${active ? presetActive : presetIdle}`}
               >
-                {preset.label}
+                <span className="flex items-center gap-2 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      presetDot[preset.id] ?? "bg-zinc-500"
+                    }`}
+                  />
+                  <span className="text-xs font-medium text-zinc-200 truncate">
+                    {preset.label}
+                  </span>
+                </span>
+                <span className="mt-1 block line-clamp-2 text-[11px] text-zinc-500 leading-snug">
+                  {preset.description}
+                </span>
               </button>
             );
           })}

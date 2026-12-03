@@ -137,6 +137,7 @@ export interface ScanReport {
   telemetry?: ScanTelemetry;
   cachedFallback?: boolean;
   cachedAt?: string;
+  sealedReport?: string;
 }
 
 export interface TeaserClaimPreview {

@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { TeaserReport, ClaimCategory } from "@/types/dossier";
 import { VerdictBadge, FlagBadge } from "@/components/EvidenceBadge";
 import { BRAND } from "@/config/brand";
+import EvidenceGraph from "@/components/EvidenceGraph";
+import DistributionBar from "@/components/DistributionBar";
 
 const categoryLabel: Record<ClaimCategory, string> = {
   WORK: "Work",
@@ -106,6 +108,15 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
         </div>
       </div>
 
+      <DistributionBar
+        segments={[
+          { label: "Verified", value: summary.verifiedCount, className: "bg-emerald-500" },
+          { label: "Private · Neutral", value: summary.privateUnverifiableCount, className: "bg-zinc-500" },
+          { label: "Contradicted", value: summary.contradictedCount, className: "bg-rose-500" },
+          { label: "Flags", value: paidOrTimelineFlags, className: "bg-amber-500" },
+        ]}
+      />
+
       {/* 4-column metric strip — gap-px over zinc-800 yields uniform 1px hairlines */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-zinc-800 rounded-lg overflow-hidden border border-zinc-800">
         <MetricCell value={summary.verifiedCount} label="Verified" />
@@ -141,6 +152,16 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
           — no penalty applied.
         </p>
       )}
+
+      <EvidenceGraph
+        mode="teaser"
+        report={report}
+        onUnlockClick={() =>
+          document
+            .getElementById("creem-unlock-card")
+            ?.scrollIntoView({ behavior: "smooth" })
+        }
+      />
 
       {/* Extracted Claim Previews */}
       {claimPreviews.length > 0 && (
@@ -206,7 +227,10 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
       )}
 
       {/* Creem Checkout Unlock Card */}
-      <div className="rounded-lg border-[1.5px] border-zinc-600 bg-[#111113] p-5 space-y-4">
+      <div
+        id="creem-unlock-card"
+        className="scroll-mt-20 rounded-lg border-[1.5px] border-zinc-600 bg-[#111113] p-5 space-y-4"
+      >
         <div>
           <h2 className="text-sm font-semibold text-zinc-100">
             Unlock Full Receipts

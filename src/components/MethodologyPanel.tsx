@@ -12,7 +12,7 @@ const rows: { title: string; body: React.ReactNode }[] = [
         Claims land in <em>Verified</em>, <em>Private / Unverifiable</em>{" "}
         (neutral, zero penalty), or <em>Contradicted</em>. Most real work is
         closed-source, so missing public repos never penalize a candidate;
-        Verifyr generates targeted technical and reference questions instead.
+        LARPQ? generates targeted technical and reference questions instead.
       </>
     ),
   },
@@ -64,7 +64,7 @@ export default function MethodologyPanel() {
         className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
       >
         <span className="text-sm font-medium text-zinc-200">
-          How Verifyr Scores (Zero Black-Box AI)
+          How LARPQ? Scores (Zero Black-Box AI)
         </span>
         <ChevronDown
           aria-hidden="true"
