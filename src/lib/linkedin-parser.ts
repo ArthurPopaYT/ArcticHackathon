@@ -66,6 +66,61 @@ const DURATION_LINE = /^(?:less than a year|\d+\s+years?(?:\s+\d+\s+months?)?|\d
 const PAGE_LINE = /^page\s+\d+\s+of\s+\d+$/i;
 const LOCATION_LIKE = /,|\b(area|remote|finland|metropolitan|region|united states|uk|germany|sweden|helsinki|espoo)\b/i;
 
+// Every country/region name ICU knows ("Singapore", "Vietnam", "United Arab Emirates"…),
+// so a one-word location line is not mistaken for the headline.
+const REGION_NAMES: Set<string> = (() => {
+  const names = new Set<string>();
+  try {
+    const dn = new Intl.DisplayNames(["en"], { type: "region" });
+    for (let i = 0; i < 26; i++) {
+      for (let j = 0; j < 26; j++) {
+        const code = String.fromCharCode(65 + i, 65 + j);
+        try {
+          const n = dn.of(code);
+          if (n && n !== code) names.add(n.toLowerCase());
+        } catch {
+          // not a region code
+        }
+      }
+    }
+  } catch {
+    // Intl.DisplayNames unavailable: LOCATION_LIKE still applies
+  }
+  return names;
+})();
+
+function isLocationLine(line: string | undefined): boolean {
+  if (!line) return false;
+  return LOCATION_LIKE.test(line) || REGION_NAMES.has(line.trim().toLowerCase());
+}
+
+function foldLine(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** "linkedin.com/in/tung-tung-tung-sahur-64588b321" → "tung tung tung sahur"; vanity slugs like "mitchellh" → null. */
+function slugNameWords(urls: string[]): string | null {
+  for (const u of urls) {
+    const m = /linkedin\.com\/in\/([^/?#\s]+)/i.exec(u);
+    if (!m) continue;
+    let slug = m[1];
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      // keep raw
+    }
+    let parts = foldLine(slug).split(" ").filter(Boolean);
+    if (parts.length > 1 && /\d/.test(parts[parts.length - 1])) parts = parts.slice(0, -1);
+    if (parts.length >= 2) return parts.join(" ");
+  }
+  return null;
+}
+
 const MOOC_PATTERN =
   /\b(cs50x?|cs50p|cs50ai|coursera|edx|harvardx|mitx|udemy|udacity|nanodegree|bootcamp|boot camp|mooc|online course|certificate|certification|google career certificate|freecodecamp|codecademy|datacamp|le wagon|ironhack)\b/i;
 
@@ -209,11 +264,34 @@ export function parseLinkedInPdfText(rawText: string): ParsedLinkedInPdf {
   let location: string | undefined;
   let mainStart = firstMain;
 
-  if (firstMain >= 2) {
+  // Best anchor: the line that spells the LinkedIn URL slug ("tung-tung-tung-sahur-…").
+  // Everything after it up to the first main header is headline (may wrap) + location.
+  const slugName = slugNameWords(extractedUrls);
+  let nameIdx = -1;
+  if (slugName && firstMain >= 1) {
+    for (let i = Math.max(0, firstMain - 6); i < firstMain; i++) {
+      const f = foldLine(lines[i]);
+      if (SIDEBAR_HEADERS.has(lower[i]) || f.split(" ").length < 2) continue;
+      if (f === slugName || slugName.startsWith(`${f} `)) nameIdx = i;
+    }
+  }
+
+  if (nameIdx >= 0) {
+    name = lines[nameIdx];
+    const rest = lines.slice(nameIdx + 1, firstMain);
+    if (rest.length === 1) {
+      if (isLocationLine(rest[0])) location = rest[0];
+      else headline = rest[0];
+    } else if (rest.length >= 2) {
+      location = rest[rest.length - 1];
+      headline = rest.slice(0, -1).join(" ");
+    }
+    mainStart = nameIdx;
+  } else if (firstMain >= 2) {
     const a = lines[firstMain - 3];
     const b = lines[firstMain - 2];
     const c = lines[firstMain - 1];
-    if (c && LOCATION_LIKE.test(c) && firstMain >= 3 && !SIDEBAR_HEADERS.has((a ?? "").toLowerCase())) {
+    if (c && isLocationLine(c) && firstMain >= 3 && !SIDEBAR_HEADERS.has((a ?? "").toLowerCase())) {
       name = a;
       headline = b;
       location = c;
