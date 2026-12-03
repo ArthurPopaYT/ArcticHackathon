@@ -8,9 +8,9 @@ export const runtime = "nodejs";
 async function handleExport(id: string, sealedReport?: string) {
   let report = getReport(id);
 
-  if (!report && sealedReport) {
+  if ((!report || !report.unlocked) && sealedReport) {
     const unsealed = await unsealReport(sealedReport, id);
-    if (unsealed) {
+    if (unsealed && (!report || unsealed.unlocked)) {
       report = putReport(unsealed);
     }
   }

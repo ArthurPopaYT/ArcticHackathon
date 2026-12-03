@@ -117,7 +117,13 @@ function ReportView() {
         (err as { error?: string })?.error ?? `HTTP ${res.status}`
       );
     }
-    return res.json() as Promise<AnyReport>;
+    const data = (await res.json()) as AnyReport;
+    if (data.sealedReport) {
+      try {
+        sessionStorage.setItem(`verifyr_sealed_${id}`, data.sealedReport);
+      } catch {}
+    }
+    return data;
   }
 
   // Initial load

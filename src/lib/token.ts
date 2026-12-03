@@ -17,7 +17,9 @@ function getDerivedKey(): Buffer {
 
 export async function sealReport(report: ScanReport): Promise<string> {
   const key = getDerivedKey();
-  const compressed = await gzip(JSON.stringify(report));
+  const { sealedReport: _omit, ...cleanReport } = report;
+  void _omit;
+  const compressed = await gzip(JSON.stringify(cleanReport));
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(compressed), cipher.final()]);

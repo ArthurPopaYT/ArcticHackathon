@@ -32,9 +32,12 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const origin = req.nextUrl.origin;
   const rawAppUrl =
-    process.env.NEXT_PUBLIC_APP_URL ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : req.nextUrl.origin);
+    origin.startsWith("http://") || origin.startsWith("https://")
+      ? origin
+      : process.env.NEXT_PUBLIC_APP_URL ||
+        (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : origin);
   const appUrl = rawAppUrl.replace(/\/+$/, "");
   const successUrl = `${appUrl}/report/${reportId}?checkout=success`;
 

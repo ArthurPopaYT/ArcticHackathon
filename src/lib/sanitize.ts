@@ -59,7 +59,9 @@ export async function serializeReportForClient(
   report: ScanReport
 ): Promise<ScanReport | TeaserReport> {
   if (report.unlocked === true) {
-    return report;
+    const { sealedReport: _omit, ...cleanReport } = report;
+    void _omit;
+    return { ...cleanReport, sealedReport: await sealReport(cleanReport) };
   }
   return toTeaserReport(report);
 }

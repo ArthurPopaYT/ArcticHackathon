@@ -116,9 +116,9 @@ export async function POST(
 
   let report = getReport(id);
 
-  if (!report && body.sealedReport) {
+  if ((!report || !report.unlocked) && body.sealedReport) {
     const unsealed = await unsealReport(body.sealedReport, id);
-    if (unsealed) {
+    if (unsealed && (!report || unsealed.unlocked)) {
       report = putReport(unsealed);
     }
   }

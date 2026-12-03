@@ -111,11 +111,13 @@ function ComplianceToolkit({ report }: { report: ScanReport }) {
     requested.current = true;
     setLoadState("loading");
     try {
-      let sealedReport: string | null = null;
-      try {
-        sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
-      } catch {
-        // sessionStorage unavailable — server store only
+      let sealedReport: string | null = report.sealedReport ?? null;
+      if (!sealedReport) {
+        try {
+          sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
+        } catch {
+          // sessionStorage unavailable — server store only
+        }
       }
       const res = await fetch(`/api/report/${report.id}/compliance`, {
         method: "POST",
@@ -337,11 +339,13 @@ export default function FullDossier({ report }: { report: ScanReport }) {
     if (isPrinting) return;
     setIsPrinting(true);
     try {
-      let sealedReport: string | null = null;
-      try {
-        sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
-      } catch {
-        // sessionStorage unavailable — server store only
+      let sealedReport: string | null = report.sealedReport ?? null;
+      if (!sealedReport) {
+        try {
+          sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
+        } catch {
+          // sessionStorage unavailable — server store only
+        }
       }
       const res = await fetch(`/api/report/${report.id}/export-html`, {
         method: "POST",
