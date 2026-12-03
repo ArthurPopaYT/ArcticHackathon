@@ -16,6 +16,12 @@ export async function toTeaserReport(report: ScanReport): Promise<TeaserReport> 
       claimedDate: claim.claimedDate,
       bucket: claim.bucket,
       evidenceCount: claim.evidence.length,
+      // Aggregated counts only — never URLs, hostnames or snippets.
+      tierCounts: {
+        tier1: claim.evidence.filter((e) => e.tier === "TIER_1_INDEPENDENT").length,
+        tier2: claim.evidence.filter((e) => e.tier === "TIER_2_SELF_OR_PAID").length,
+        tier3: claim.evidence.filter((e) => e.tier === "TIER_3_CONTRADICTED").length,
+      },
       paidAuthorityFlag: claim.paidAuthorityFlag,
       hasTimeMachineDiff: claim.timeMachineDiff !== undefined,
       interviewQuestionCount: claim.interviewQuestions.length,

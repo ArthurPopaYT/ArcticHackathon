@@ -41,6 +41,8 @@ export function validateAnchorInput(input: ScanInput): { valid: boolean; error?:
   }
   const hasAnchor =
     !!input.anchorUrl?.trim() ||
+    !!input.githubUrl?.trim() ||
+    !!input.linkedinUrl?.trim() ||
     !!input.handle?.trim() ||
     !!input.companyOrOrg?.trim() ||
     !!input.bioText?.trim() ||
@@ -226,6 +228,10 @@ export async function extractClaimsAndPlan(input: ScanInput): Promise<ExtractedC
   const inputSummary = [
     `Name: ${input.name}`,
     input.anchorUrl ? `Anchor URL: ${input.anchorUrl}` : null,
+    input.githubUrl ? `GitHub URL: ${input.githubUrl}` : null,
+    input.linkedinUrl
+      ? `LinkedIn URL (self-reported identity anchor ONLY — do NOT attempt to fetch linkedin.com): ${input.linkedinUrl}`
+      : null,
     input.handle ? `Handle: ${input.handle}` : null,
     input.companyOrOrg ? `Company/Org: ${input.companyOrOrg}` : null,
     input.bioText ? `Bio/Claims:\n${input.bioText}` : null,
@@ -291,7 +297,7 @@ Rules:
     ? (p.timeMachineChecks as TimeMachineCheckPlan[])
     : [];
 
-  const hasAnchors = !!(input.bioText?.trim() || input.pdfText?.trim() || input.companyOrOrg?.trim() || input.anchorUrl?.trim());
+  const hasAnchors = !!(input.bioText?.trim() || input.pdfText?.trim() || input.companyOrOrg?.trim() || input.anchorUrl?.trim() || input.githubUrl?.trim() || input.linkedinUrl?.trim());
   if (claims.length === 0 && hasAnchors) {
     claims = synthesizeClaimsFromInput(input, 4);
     if (searchQueries.length === 0) searchQueries = buildFallbackSearchQueries(input);

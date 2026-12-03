@@ -18,6 +18,9 @@ const categoryLabel: Record<ClaimCategory, string> = {
   OTHER: "Other",
 };
 
+const tierPill =
+  "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border tabular-nums";
+
 function MetricCell({
   value,
   label,
@@ -211,6 +214,40 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
                     </span>
                   )}
                 </div>
+
+                {/* Source tier counts — aggregated only; URLs & snippets stay gated */}
+                {(claim.tierCounts || claim.evidenceCount > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {claim.tierCounts && claim.tierCounts.tier1 > 0 && (
+                      <span className={`${tierPill} bg-emerald-950/50 text-emerald-400 border-emerald-800/50`}>
+                        {claim.tierCounts.tier1} Tier 1
+                      </span>
+                    )}
+                    {claim.tierCounts && claim.tierCounts.tier2 > 0 && (
+                      <span className={`${tierPill} bg-amber-950/50 text-amber-400 border-amber-800/50`}>
+                        {claim.tierCounts.tier2} Tier 2
+                      </span>
+                    )}
+                    {claim.tierCounts && claim.tierCounts.tier3 > 0 && (
+                      <span className={`${tierPill} bg-rose-950/50 text-rose-400 border-rose-800/50`}>
+                        {claim.tierCounts.tier3} Tier 3
+                      </span>
+                    )}
+                    {claim.evidenceCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById("creem-unlock-card")
+                            ?.scrollIntoView({ behavior: "smooth" })
+                        }
+                        className="text-[11px] text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+                      >
+                        Unlock via Creem ({BRAND.unlockPriceLabel}) to inspect URLs &amp; snippets
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Gated receipt footer */}
                 <div className="border-t border-zinc-800/70 pt-2.5 flex items-center justify-between text-xs text-zinc-500">

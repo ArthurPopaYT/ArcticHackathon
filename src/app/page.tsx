@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
+import { BRAND } from "@/config/brand";
 import ScanForm from "@/components/ScanForm";
 import ForensicMissionControl from "@/components/ForensicMissionControl";
 import TeaserSummary from "@/components/TeaserSummary";
@@ -20,6 +22,25 @@ interface ConfigStatus {
 }
 
 type AnyReport = TeaserReport | ScanReport;
+
+const HOW_IT_WORKS_STEPS: { title: string; body: string }[] = [
+  {
+    title: "01 · Extract Claims",
+    body: "Breaks bios & LinkedIn PDFs into single verifiable assertions with claimed dates.",
+  },
+  {
+    title: "02 · 14-Engine Search",
+    body: "Queries Keenable, GitHub commits, RDAP, Wayback, arXiv, npm/PyPI, PRH & SEC.",
+  },
+  {
+    title: "03 · Tier 1–3 & 71 Tech Dates",
+    body: "Weights independent registries vs paid PR wires and catches timeline anachronisms.",
+  },
+  {
+    title: "04 · Human Decision",
+    body: "Generates interview probes, audit certificates, and right-to-respond kits.",
+  },
+];
 
 function isUnlocked(report: AnyReport): report is ScanReport {
   return report.unlocked === true;
@@ -193,6 +214,20 @@ export default function HomePage() {
             </li>
           ))}
         </ul>
+        <div className="flex flex-col sm:flex-row gap-2 pt-1">
+          <Link
+            href="/individuals"
+            className="inline-flex items-center justify-center rounded-md border border-zinc-700 bg-[#111113] px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-500 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+          >
+            For Individuals — $4.99 full dossier
+          </Link>
+          <Link
+            href="/companies"
+            className="inline-flex items-center justify-center rounded-md border border-emerald-800/60 bg-emerald-950/20 px-3 py-1.5 text-xs text-emerald-300 hover:border-emerald-600 hover:text-emerald-200 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+          >
+            For Companies &amp; VCs — From $29/mo →
+          </Link>
+        </div>
       </div>
 
       {/* Scan Form */}
@@ -264,6 +299,54 @@ export default function HomePage() {
           )}
         </div>
       )}
+
+      {/* How it works — kept below results so a live scan is never pushed down */}
+      <section
+        id="how-it-works"
+        aria-labelledby="how-it-works-title"
+        className="pt-4 border-t border-zinc-800/80 space-y-4 scroll-mt-20"
+      >
+        <h2
+          id="how-it-works-title"
+          className="text-sm font-semibold tracking-tight text-zinc-100"
+        >
+          How {BRAND.name} Works
+        </h2>
+        <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {HOW_IT_WORKS_STEPS.map((step) => (
+            <li
+              key={step.title}
+              className="rounded-lg border border-zinc-800 bg-[#111113] p-4 space-y-1.5"
+            >
+              <p className="font-mono text-[11px] text-emerald-400/90">
+                {step.title}
+              </p>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                {step.body}
+              </p>
+            </li>
+          ))}
+        </ol>
+        <div className="rounded-lg border border-zinc-800 bg-[#111113] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs text-zinc-400">
+            Checking yourself or hiring at scale? Pick the plan that fits.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/individuals"
+              className="rounded-md border border-zinc-700 px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-500 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+            >
+              Individuals →
+            </Link>
+            <Link
+              href="/companies"
+              className="rounded-md border border-emerald-800/60 bg-emerald-950/20 px-3 py-1.5 text-xs text-emerald-300 hover:border-emerald-600 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+            >
+              Companies &amp; VCs →
+            </Link>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

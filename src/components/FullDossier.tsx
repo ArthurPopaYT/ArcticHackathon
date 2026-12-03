@@ -6,12 +6,11 @@ import type {
   ClaimCategory,
   AtomicClaim,
   VerdictBucket,
+  SkippedSource,
 } from "@/types/dossier";
 import EvidenceGraph from "@/components/EvidenceGraph";
 import InteractiveTimeline from "@/components/InteractiveTimeline";
 import DistributionBar from "@/components/DistributionBar";
-
-type ClaimFilter = "ALL" | VerdictBucket | "FLAGGED";
 import { exportDossierToMarkdown } from "@/lib/export-dossier";
 import { isFallbackReport } from "@/lib/demo-fallback";
 import {
@@ -23,6 +22,10 @@ import {
   SourceTierBadge,
   FlagBadge,
 } from "@/components/EvidenceBadge";
+
+type ClaimFilter = "ALL" | VerdictBucket | "FLAGGED";
+type DossierTab = "overview" | "sources" | "compliance";
+const TAB_ORDER: DossierTab[] = ["overview", "sources", "compliance"];
 
 const categoryLabel: Record<ClaimCategory, string> = {
   WORK: "Work",
@@ -100,6 +103,48 @@ function ToolkitRow({
   );
 }
 
+function formatCapturedAt(value: string): string {
+  const d = new Date(value);
+  // Deterministic (UTC, ISO date) to avoid locale/hydration drift.
+  return Number.isNaN(d.getTime()) ? value : d.toISOString().slice(0, 10);
+}
+
+function SkippedSourcesList({ skippedSources }: { skippedSources: SkippedSource[] }) {
+  if (skippedSources.length === 0) {
+    return <p className="text-xs text-zinc-600">No skipped sources.</p>;
+  }
+  return (
+    <div className="space-y-2">
+      {skippedSources.map((s, i) => (
+        <div
+          key={i}
+          className="rounded-md border border-zinc-800 bg-[#111113] p-3 space-y-1.5"
+        >
+          <div className="flex items-center gap-2 flex-wrap">
+            <FlagBadge
+              label={s.reason === "LOGIN_GATED" ? "LOGIN_GATED · Login-Gated" : "AMBIGUOUS_NAMESAKE · Ambiguous Namesake"}
+              tone="zinc"
+            />
+            <span className="text-[10px] text-zinc-600 italic">
+              Neutral — zero penalty applied
+            </span>
+          </div>
+          <a
+            href={s.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors break-all"
+          >
+            {s.title}
+          </a>
+          <p className="text-xs text-zinc-600 leading-relaxed">{s.detail}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Rendered directly inside the "B2B & Compliance" tab; loads the certificate on mount. */
 function ComplianceToolkit({ report }: { report: ScanReport }) {
   const [data, setData] = useState<CompliancePayload | null>(null);
   const [loadState, setLoadState] = useState<"idle" | "loading" | "error">("idle");
@@ -138,10 +183,17 @@ function ComplianceToolkit({ report }: { report: ScanReport }) {
       setData((await res.json()) as CompliancePayload);
       setLoadState("idle");
     } catch {
-      requested.current = false; // allow retry on next open
+      requested.current = false; // allow retry
       setLoadState("error");
     }
   }
+
+  useEffect(() => {
+    // The tab is open as soon as it mounts, so fetch the certificate right away.
+    // load() is idempotent via `requested`; run once per mount.
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function copy(key: CopyKey, text: string) {
     navigator.clipboard
@@ -159,31 +211,29 @@ function ComplianceToolkit({ report }: { report: ScanReport }) {
   const cert = data?.certificate;
 
   return (
-    <details
-      className="group rounded-lg border border-zinc-800 bg-[#111113] no-print"
-      onToggle={(e) => {
-        if ((e.currentTarget as HTMLDetailsElement).open) void load();
-      }}
-    >
-      <summary className="flex cursor-pointer select-none items-center justify-between px-5 py-3 text-sm font-medium text-zinc-300 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 rounded-lg [&::-webkit-details-marker]:hidden">
+    <div className="rounded-lg border border-zinc-800 bg-[#111113] no-print">
+      <p className="px-5 pt-4 text-sm font-medium text-zinc-300">
         B2B &amp; Compliance Toolkit
-        <span className="text-xs text-zinc-600 transition-transform group-open:rotate-90">
-          ›
-        </span>
-      </summary>
-
-      <div className="border-t border-zinc-800 px-5 py-4 divide-y divide-zinc-800/70">
+      </p>
+      <div className="px-5 py-4 divide-y divide-zinc-800/70">
         <ToolkitRow
-          title="EU AI Act / GDPR Audit Certificate"
+          title="EU AI Act Art. 14 / GDPR Audit Certificate"
           description="Tamper-evident SHA-256 hash of the evidence bundle with human-oversight attestation."
         >
           {loadState === "loading" && (
             <p className="text-xs text-zinc-500">Generating certificate…</p>
           )}
           {loadState === "error" && (
-            <p className="text-xs text-zinc-500">
-              Certificate unavailable. Close and reopen this panel to retry.
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs text-zinc-500">Certificate unavailable.</p>
+              <button
+                type="button"
+                onClick={() => void load()}
+                className={toolbarButton}
+              >
+                Retry
+              </button>
+            </div>
           )}
           {cert && (
             <div className="space-y-2">
@@ -246,7 +296,7 @@ function ComplianceToolkit({ report }: { report: ScanReport }) {
         </ToolkitRow>
 
         <ToolkitRow
-          title="Recruiter Workflows"
+          title="Recruiter Workflows — Right-to-Respond Email & Reference-Check Kit"
           description="Neutral, defamation-safe drafts. A human reviews before anything is sent."
         >
           {rightToRespond.shouldSend ||
@@ -293,7 +343,7 @@ function ComplianceToolkit({ report }: { report: ScanReport }) {
           )}
         </ToolkitRow>
       </div>
-    </details>
+    </div>
   );
 }
 
@@ -306,6 +356,32 @@ export default function FullDossier({ report }: { report: ScanReport }) {
   const paidOrTimelineFlags =
     summary.paidAuthorityCount + summary.timelineMismatchCount;
   const [selectedFilter, setSelectedFilter] = useState<ClaimFilter>("ALL");
+  const [activeTab, setActiveTab] = useState<DossierTab>("overview");
+  const tabRefs = useRef<Record<DossierTab, HTMLButtonElement | null>>({
+    overview: null,
+    sources: null,
+    compliance: null,
+  });
+  const totalSourcesCount = claims.reduce((n, c) => n + c.evidence.length, 0);
+  const tabLabels: Record<DossierTab, string> = {
+    overview: "Overview & Claims",
+    sources: `Sources (${totalSourcesCount})`,
+    compliance: "B2B & Compliance Toolkit",
+  };
+
+  function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const idx = TAB_ORDER.indexOf(activeTab);
+    let next: DossierTab | null = null;
+    if (e.key === "ArrowRight") next = TAB_ORDER[(idx + 1) % TAB_ORDER.length];
+    else if (e.key === "ArrowLeft")
+      next = TAB_ORDER[(idx - 1 + TAB_ORDER.length) % TAB_ORDER.length];
+    else if (e.key === "Home") next = TAB_ORDER[0];
+    else if (e.key === "End") next = TAB_ORDER[TAB_ORDER.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    setActiveTab(next);
+    tabRefs.current[next]?.focus();
+  }
 
   const isFlagged = (c: AtomicClaim) =>
     c.paidAuthorityFlag || c.timeMachineDiff?.mismatch === true;
@@ -514,6 +590,181 @@ export default function FullDossier({ report }: { report: ScanReport }) {
         </p>
       )}
 
+      {/* Dossier tabs */}
+      <div
+        role="tablist"
+        aria-label="Dossier sections"
+        onKeyDown={handleTabKeyDown}
+        className="no-print flex flex-wrap gap-1 rounded-lg border border-zinc-800 bg-[#111113] p-1"
+      >
+        {TAB_ORDER.map((tab) => {
+          const active = activeTab === tab;
+          return (
+            <button
+              key={tab}
+              ref={(el) => {
+                tabRefs.current[tab] = el;
+              }}
+              id={`dossier-tab-${tab}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`dossier-panel-${tab}`}
+              tabIndex={active ? 0 : -1}
+              onClick={() => setActiveTab(tab)}
+              className={`flex-1 min-w-[9rem] px-3 py-1.5 text-xs font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
+                active
+                  ? "bg-zinc-800 text-zinc-100 border border-zinc-700"
+                  : "text-zinc-400 border border-transparent hover:text-zinc-200 hover:bg-zinc-900"
+              }`}
+            >
+              {tabLabels[tab]}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "sources" && (
+        <div
+          id="dossier-panel-sources"
+          role="tabpanel"
+          aria-labelledby="dossier-tab-sources"
+          className="space-y-8"
+        >
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-sm font-medium text-zinc-300">
+                Sources Behind Every Verdict
+              </h2>
+              <p className="text-xs text-zinc-500">
+                {totalSourcesCount} source receipt
+                {totalSourcesCount === 1 ? "" : "s"} across {claims.length} claim
+                {claims.length === 1 ? "" : "s"}, grouped by claim.
+              </p>
+            </div>
+            {claims.length === 0 && (
+              <p className="text-xs text-zinc-600">No claims extracted.</p>
+            )}
+            {claims.map((claim) => (
+              <div
+                key={claim.id}
+                className="rounded-lg border border-zinc-800 bg-[#111113] divide-y divide-zinc-800"
+              >
+                <div className="p-4 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <VerdictBadge bucket={claim.bucket} />
+                    <span className="text-xs text-zinc-500">
+                      {categoryLabel[claim.category]}
+                    </span>
+                    <span className="text-[10px] text-zinc-600 tabular-nums">
+                      {claim.evidence.length} source
+                      {claim.evidence.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  <p className="text-sm text-zinc-100 leading-relaxed break-words">
+                    {claim.text}
+                  </p>
+                </div>
+                {claim.evidence.length === 0 ? (
+                  <p className="p-4 text-xs text-zinc-600">
+                    No public sources found
+                    {claim.bucket === "PRIVATE_UNVERIFIABLE"
+                      ? " — private / unverifiable, neutral (zero penalty)."
+                      : "."}
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-zinc-800/70">
+                    {claim.evidence.map((item, i) => (
+                      <li key={i} className="p-4 space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <SourceTierBadge tier={item.tier} />
+                          {item.capturedAt && (
+                            <span className="text-[10px] text-zinc-600 font-mono">
+                              Captured {formatCapturedAt(item.capturedAt)}
+                            </span>
+                          )}
+                        </div>
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block text-xs text-zinc-200 hover:text-zinc-50 underline underline-offset-2 transition-colors break-words"
+                        >
+                          {item.title || item.url}
+                        </a>
+                        <p className="font-mono text-[10px] text-zinc-600 break-all">
+                          {item.url}
+                        </p>
+                        {item.snippet && (
+                          <p className="text-xs text-zinc-500 leading-relaxed">
+                            {item.snippet}
+                          </p>
+                        )}
+                        {item.paidPrFlags.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {item.paidPrFlags.map((f, j) => (
+                              <FlagBadge key={j} label={f} tone="amber" />
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-3">
+            <h2 className="text-sm font-medium text-zinc-300">
+              Skipped (Neutral — Zero Penalty)
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Login-gated pages and ambiguous namesakes are never counted against
+              the candidate.
+            </p>
+            <SkippedSourcesList skippedSources={skippedSources} />
+          </div>
+        </div>
+      )}
+
+      {activeTab === "compliance" && (
+        <div
+          id="dossier-panel-compliance"
+          role="tabpanel"
+          aria-labelledby="dossier-tab-compliance"
+          className="space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-[#111113] px-5 py-4 no-print">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-sm font-medium text-zinc-200">
+                Printable PDF Dossier
+              </p>
+              <p className="text-xs text-zinc-500">
+                Full receipts, tiers and audit trail in a print-ready layout.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handlePrintDossier}
+              disabled={isPrinting}
+              aria-busy={isPrinting}
+              className="px-4 py-2 rounded-md bg-zinc-100 text-zinc-950 text-xs font-medium hover:bg-white transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111113]"
+            >
+              {isPrinting ? "Preparing…" : "Download / Print PDF Dossier"}
+            </button>
+          </div>
+          <ComplianceToolkit report={report} />
+        </div>
+      )}
+
+      {activeTab === "overview" && (
+      <div
+        id="dossier-panel-overview"
+        role="tabpanel"
+        aria-labelledby="dossier-tab-overview"
+        className="space-y-8"
+      >
       <EvidenceGraph
         mode="full"
         report={report}
@@ -773,43 +1024,28 @@ export default function FullDossier({ report }: { report: ScanReport }) {
           <p className="text-xs text-zinc-500">
             Sources below were skipped — neutral, zero penalty applied.
           </p>
-          <div className="space-y-2">
-            {skippedSources.map((s, i) => (
-              <div
-                key={i}
-                className="rounded-md border border-zinc-800 bg-[#111113] p-3 space-y-1.5"
-              >
-                <div className="flex items-center gap-2 flex-wrap">
-                  <FlagBadge
-                    label={
-                      s.reason === "LOGIN_GATED"
-                        ? "Login-Gated"
-                        : "Ambiguous Namesake"
-                    }
-                    tone="zinc"
-                  />
-                  <span className="text-[10px] text-zinc-600 italic">
-                    Neutral — zero penalty applied
-                  </span>
-                </div>
-                <a
-                  href={s.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block text-xs text-zinc-400 hover:text-zinc-200 underline underline-offset-2 transition-colors"
-                >
-                  {s.title}
-                </a>
-                <p className="text-xs text-zinc-600 leading-relaxed">
-                  {s.detail}
-                </p>
-              </div>
-            ))}
-          </div>
+          <SkippedSourcesList skippedSources={skippedSources} />
         </div>
       )}
 
-      <ComplianceToolkit report={report} />
+      {/* Shortcut into the compliance tab (replaces the old accordion) */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-[#111113] px-5 py-3">
+        <p className="text-xs text-zinc-500">
+          Audit certificate, PII-redacted copy, PDF dossier and recruiter drafts.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("compliance");
+            tabRefs.current.compliance?.focus();
+          }}
+          className={toolbarButton}
+        >
+          Open B2B &amp; Compliance Toolkit →
+        </button>
+      </div>
+      </div>
+      )}
     </div>
   );
 }

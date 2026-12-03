@@ -4,6 +4,8 @@ import type { ScanTelemetry } from "@/lib/telemetry";
 export interface ScanInput {
   name: string;
   anchorUrl?: string;
+  githubUrl?: string;
+  linkedinUrl?: string;
   handle?: string;
   companyOrOrg?: string;
   bioText?: string;
@@ -147,6 +149,8 @@ export interface TeaserClaimPreview {
   claimedDate?: string;
   bucket: VerdictBucket;
   evidenceCount: number;
+  /** Aggregated tier counts only — never URLs, hostnames or snippets (paywall). */
+  tierCounts?: { tier1: number; tier2: number; tier3: number };
   paidAuthorityFlag: boolean;
   hasTimeMachineDiff: boolean;
   interviewQuestionCount: number;

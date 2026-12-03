@@ -21,6 +21,19 @@ export const metadata: Metadata = {
   description: BRAND.tagline,
 };
 
+const NAV_LINKS: { href: string; label: string; className?: string }[] = [
+  { href: "/", label: "Scanner" },
+  { href: "/individuals", label: "Individuals" },
+  { href: "/companies", label: "Companies" },
+  { href: "/#how-it-works", label: "How It Works", className: "hidden sm:inline-block" },
+];
+
+const FOOTER_LINKS: { href: string; label: string }[] = [
+  { href: "/", label: "Scanner" },
+  { href: "/individuals", label: "Individuals" },
+  { href: "/companies", label: "Companies" },
+];
+
 export default function RootLayout({
   children,
 }: {
@@ -56,16 +69,55 @@ export default function RootLayout({
               </svg>
               {BRAND.name}
             </Link>
-            <span className="hidden md:block text-zinc-500 text-xs">
-              {BRAND.tagline}
-            </span>
-            <span className="hidden sm:flex ml-auto items-center gap-2 rounded-full border border-zinc-800 bg-[#111113] px-2.5 py-1 font-mono text-[10px] text-zinc-400 whitespace-nowrap">
+            <nav
+              aria-label="Primary"
+              className="flex items-center gap-4 text-xs text-zinc-400 whitespace-nowrap"
+            >
+              {NAV_LINKS.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={`${link.className ?? ""} hover:text-zinc-100 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400`}
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </nav>
+            <span className="hidden lg:flex ml-auto items-center gap-2 rounded-full border border-zinc-800 bg-[#111113] px-2.5 py-1 font-mono text-[10px] text-zinc-400 whitespace-nowrap">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
               14 Engines · 71 Tech Dates · EU AI Act Art. 14
             </span>
           </div>
         </header>
         <main>{children}</main>
+        <footer className="no-print border-t border-zinc-800/80 mt-16 py-8">
+          <div className="max-w-5xl mx-auto px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-zinc-500">
+            <div className="space-y-1 max-w-md">
+              <p className="font-semibold text-zinc-300">{BRAND.name}</p>
+              <p>
+                Proof-of-work verification, backed by receipts. Built for human
+                oversight under EU AI Act Article 14 — never scores or rejects
+                people.
+              </p>
+            </div>
+            <div className="space-y-2 sm:text-right">
+              <nav aria-label="Footer" className="flex flex-wrap gap-4 sm:justify-end">
+                {FOOTER_LINKS.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className="text-zinc-400 hover:text-zinc-100 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+                  >
+                    {link.label}
+                  </Link>
+                ))}
+              </nav>
+              <p className="font-mono text-[10px] text-zinc-600">
+                Powered by Keenable · Claude · Creem
+              </p>
+            </div>
+          </div>
+        </footer>
       </body>
     </html>
   );

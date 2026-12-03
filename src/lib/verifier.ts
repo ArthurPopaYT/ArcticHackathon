@@ -160,9 +160,10 @@ export async function runVerificationPipeline(
 
     // ── Detector: GitHub ──────────────────────────────────────────────────────
     const ghTarget =
-      input.anchorUrl && /github\.com/i.test(input.anchorUrl)
+      input.githubUrl?.trim() ||
+      (input.anchorUrl && /github\.com/i.test(input.anchorUrl)
         ? input.anchorUrl
-        : (input.handle ?? "");
+        : (input.handle ?? ""));
     const github = await inspectGitHubProfile(ghTarget);
     if (github.status === "ok") {
       emitAndLog(

@@ -252,6 +252,28 @@ async function testPaywallLeak(): Promise<void> {
   check("POST locked: unlocked === false", p.json?.unlocked === false);
   assertNoLeak("POST locked", p.raw, p.json);
 
+  // Teaser exposes only aggregated tier counts (seed has exactly 1 TIER_1_INDEPENDENT receipt).
+  for (const [label, body] of [
+    ["GET locked", g.json],
+    ["POST locked", p.json],
+  ] as const) {
+    const tc: unknown = body?.claimPreviews?.[0]?.tierCounts;
+    const counts = tc && typeof tc === "object" ? (tc as Record<string, unknown>) : null;
+    check(`${label}: claimPreviews[0].tierCounts present`, counts !== null);
+    check(
+      `${label}: tierCounts === { tier1: 1, tier2: 0, tier3: 0 }`,
+      counts !== null && counts.tier1 === 1 && counts.tier2 === 0 && counts.tier3 === 0,
+      JSON.stringify(tc)
+    );
+    const tcRaw = JSON.stringify(tc ?? {});
+    check(
+      `${label}: tierCounts carries no URLs, domains or snippets`,
+      Object.keys(counts ?? {}).every((k) => ["tier1", "tier2", "tier3"].includes(k)) &&
+        !SENTINEL_NEEDLES.some((s) => tcRaw.includes(s)) &&
+        !/https?:|\.example\./i.test(tcRaw)
+    );
+  }
+
   check("report still locked after GET/POST", getReport(lockedId)?.unlocked === false);
 }
 

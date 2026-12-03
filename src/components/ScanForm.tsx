@@ -23,6 +23,13 @@ const presetIdle =
   "bg-zinc-900/60 border-zinc-800 hover:bg-zinc-800/60 hover:border-zinc-700";
 const presetActive = "border-zinc-400 bg-zinc-800/80";
 
+const GITHUB_URL_RE = /^https?:\/\/(www\.)?github\.com\/[A-Za-z0-9-]+(\/.*)?$/i;
+const LINKEDIN_URL_RE = /^https?:\/\/([a-z]{2,3}\.)?linkedin\.com\/in\/[^/\s]+(\/.*)?$/i;
+const GITHUB_URL_ERROR =
+  "Enter a valid GitHub profile URL (e.g. https://github.com/username).";
+const LINKEDIN_URL_ERROR =
+  "Enter a valid LinkedIn profile URL (e.g. https://linkedin.com/in/slug).";
+
 const presetDot: Record<string, string> = {
   "verified-builder": "bg-emerald-400",
   "private-corporate": "bg-zinc-400",
@@ -33,6 +40,9 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const [name, setName] = useState("");
   const [anchorUrl, setAnchorUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
+  const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [showUrlErrors, setShowUrlErrors] = useState(false);
   const [handle, setHandle] = useState("");
   const [companyOrOrg, setCompanyOrOrg] = useState("");
   const [bioText, setBioText] = useState("");
@@ -51,6 +61,14 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
   const isBusy = isScanning || isExtracting;
 
+  const githubUrlInvalid =
+    githubUrl.trim() !== "" && !GITHUB_URL_RE.test(githubUrl.trim());
+  const linkedinUrlInvalid =
+    linkedinUrl.trim() !== "" && !LINKEDIN_URL_RE.test(linkedinUrl.trim());
+  // Errors surface after the user leaves a field or tries to submit.
+  const showGithubError = showUrlErrors && githubUrlInvalid;
+  const showLinkedinError = showUrlErrors && linkedinUrlInvalid;
+
   useEffect(() => {
     // Resolved after mount to avoid SSR hydration mismatch.
     setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.userAgent));
@@ -60,7 +78,15 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
     const preset = DEMO_PRESETS.find((p) => p.id === id);
     if (!preset) return;
     setName(preset.name);
-    setAnchorUrl(preset.anchorUrl ?? "");
+    if (preset.anchorUrl && /github\.com/i.test(preset.anchorUrl)) {
+      setGithubUrl(preset.anchorUrl);
+      setAnchorUrl("");
+    } else {
+      setAnchorUrl(preset.anchorUrl ?? "");
+      setGithubUrl("");
+    }
+    setLinkedinUrl("");
+    setShowUrlErrors(false);
     setHandle(preset.handle ?? "");
     setCompanyOrOrg(preset.companyOrOrg ?? "");
     setBioText(preset.bioText ?? "");
@@ -118,8 +144,14 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
         if (!companyOrOrg.trim() && parsed.currentCompany) {
           setCompanyOrOrg(parsed.currentCompany);
         }
+        const ghUrl = (parsed.extractedUrls ?? []).find((u) =>
+          GITHUB_URL_RE.test(u)
+        );
+        if (!githubUrl.trim() && ghUrl) setGithubUrl(ghUrl);
         if (!anchorUrl.trim()) {
-          const url = firstNonLinkedInUrl(parsed.extractedUrls);
+          const url = firstNonLinkedInUrl(
+            (parsed.extractedUrls ?? []).filter((u) => u !== ghUrl)
+          );
           if (url) setAnchorUrl(url);
         }
       }
@@ -148,8 +180,18 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (githubUrlInvalid || linkedinUrlInvalid) {
+      setShowUrlErrors(true);
+      return;
+    }
+
     const hasAnchor = Boolean(
-      anchorUrl.trim() || handle.trim() || companyOrOrg.trim() || bioText.trim()
+      githubUrl.trim() ||
+        linkedinUrl.trim() ||
+        anchorUrl.trim() ||
+        handle.trim() ||
+        companyOrOrg.trim() ||
+        bioText.trim()
     );
 
     if (!hasAnchor) {
@@ -160,6 +202,8 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
     setAnchorError(false);
     onSubmit({
       name: name.trim(),
+      githubUrl: githubUrl.trim() || undefined,
+      linkedinUrl: linkedinUrl.trim() || undefined,
       anchorUrl: anchorUrl.trim() || undefined,
       handle: handle.trim() || undefined,
       companyOrOrg: companyOrOrg.trim() || undefined,
@@ -267,14 +311,87 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
         </div>
       </div>
 
-      {/* Row 2: Profile URL + Handle */}
+      {/* Row 2: GitHub + LinkedIn profile URLs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-1.5 min-w-0">
+          <label
+            htmlFor="scan-github-url"
+            className="block text-xs font-medium text-zinc-400"
+          >
+            GitHub Profile URL
+          </label>
+          <input
+            id="scan-github-url"
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            value={githubUrl}
+            onChange={(e) => {
+              setGithubUrl(e.target.value);
+              setAnchorError(false);
+              setActivePresetId(null);
+            }}
+            onBlur={() => setShowUrlErrors(true)}
+            aria-invalid={showGithubError}
+            aria-describedby={showGithubError ? "scan-github-url-error" : undefined}
+            placeholder="https://github.com/username"
+            className={`${inputClass} ${showGithubError ? "border-rose-700" : ""}`}
+          />
+          {showGithubError && (
+            <p id="scan-github-url-error" role="alert" className="text-xs text-rose-400">
+              {GITHUB_URL_ERROR}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <label
+            htmlFor="scan-linkedin-url"
+            className="block text-xs font-medium text-zinc-400"
+          >
+            LinkedIn Profile URL
+          </label>
+          <input
+            id="scan-linkedin-url"
+            type="url"
+            inputMode="url"
+            value={linkedinUrl}
+            onChange={(e) => {
+              setLinkedinUrl(e.target.value);
+              setAnchorError(false);
+              setActivePresetId(null);
+            }}
+            onBlur={() => setShowUrlErrors(true)}
+            aria-invalid={showLinkedinError}
+            aria-describedby={
+              showLinkedinError
+                ? "scan-linkedin-url-error scan-linkedin-url-help"
+                : "scan-linkedin-url-help"
+            }
+            placeholder="https://linkedin.com/in/slug"
+            className={`${inputClass} ${showLinkedinError ? "border-rose-700" : ""}`}
+          />
+          {showLinkedinError && (
+            <p id="scan-linkedin-url-error" role="alert" className="text-xs text-rose-400">
+              {LINKEDIN_URL_ERROR}
+            </p>
+          )}
+          <p id="scan-linkedin-url-help" className="text-[11px] text-zinc-600 leading-snug">
+            Self-reported identity anchor only (never scraped). Upload the
+            LinkedIn PDF export below for full extraction.
+          </p>
+        </div>
+      </div>
+
+      {/* Row 3: Website + Handle */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5 min-w-0">
           <label
             htmlFor="scan-url"
             className="block text-xs font-medium text-zinc-400"
           >
-            Profile URL
+            Website or Portfolio URL{" "}
+            <span className="font-normal text-zinc-600">(optional)</span>
           </label>
           <input
             id="scan-url"
@@ -285,7 +402,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
               setAnchorError(false);
               setActivePresetId(null);
             }}
-            placeholder="https://github.com/username or website"
+            placeholder="https://your-site.com or press link"
             className={inputClass}
           />
         </div>
@@ -314,13 +431,13 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
       <div className="space-y-1">
         <p className="text-xs text-zinc-500">
-          Name + at least one anchor required — bare name searches are
-          disabled.
+          Provide GitHub, LinkedIn, Handle, Company, Website, or Bio — bare
+          name searches are disabled.
         </p>
         {anchorError && (
           <p role="alert" className="text-xs text-rose-400">
-            Provide a Profile URL, Handle, Company, or pasted Bio to anchor the
-            search.
+            Provide a GitHub or LinkedIn URL, Handle, Company, Website, or pasted
+            Bio to anchor the search.
           </p>
         )}
       </div>
