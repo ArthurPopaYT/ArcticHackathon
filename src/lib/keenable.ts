@@ -125,6 +125,23 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+// Keenable rate-limits bursts (HTTP 429). Retry briefly with backoff, honouring
+// Retry-After (capped), so one busy minute doesn't empty a live scan.
+const RETRY_STATUSES = new Set([429, 503]);
+
+async function keenableFetchWithRetry(url: string, makeInit: () => RequestInit, retries = 2): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, makeInit());
+    if (!RETRY_STATUSES.has(res.status) || attempt >= retries) return res;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    const waitMs =
+      Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, 4000)
+        : 800 * 2 ** attempt + Math.random() * 400;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
 export async function searchWeb(
   query: string,
   opts?: {
@@ -146,12 +163,12 @@ export async function searchWeb(
   });
 
   try {
-    const res = await fetch(`${BASE_URL}/v1/search`, {
+    const res = await keenableFetchWithRetry(`${BASE_URL}/v1/search`, () => ({
       method: "POST",
       headers: keenableHeaders(apiKey),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(10000),
-    });
+    }));
     if (!res.ok) {
       return { ok: false, reason: `HTTP_${res.status}`, results: [] };
     }
@@ -235,13 +252,13 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
 
   // Try Keenable /v1/fetch first
   try {
-    const res = await fetch(`${BASE_URL}/v1/fetch`, {
+    const res = await keenableFetchWithRetry(`${BASE_URL}/v1/fetch`, () => ({
       method: "POST",
       headers: keenableHeaders(apiKey),
       // Fix 1: send urls array
       body: JSON.stringify({ urls: [url] }),
       signal: AbortSignal.timeout(9000),
-    });
+    }));
 
     if (res.ok) {
       const payload = await res.json() as Record<string, unknown>;
@@ -296,11 +313,14 @@ export async function fetchPage(url: string): Promise<FetchResponse> {
       return { ok: true, loginGated: false, url, title, content, statusCode };
     }
 
-    if (res.status !== 404 && res.status !== 0) {
+    // Still rate-limited after retries: a public page can be fetched directly instead
+    // (LinkedIn never is, so report the real reason rather than a fake auth wall).
+    const rateLimited = RETRY_STATUSES.has(res.status);
+    if ((res.status !== 404 && res.status !== 0 && !rateLimited) || (rateLimited && isLinkedInUrl(url))) {
       // Non-fallback-worthy error — treat as failed but not login-gated
       return { ok: false, loginGated: false, url, title: "", content: "", reason: `KEENABLE_HTTP_${res.status}` };
     }
-    // 404 → fall through to direct fetch
+    // 404 or rate-limited → fall through to direct fetch
   } catch {
     // Network error → fall through to direct fetch
   }

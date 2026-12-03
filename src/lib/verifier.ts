@@ -270,7 +270,7 @@ export async function runVerificationPipeline(
       emitAndLog("TIME_MACHINE", `Running ${plan.timeMachineChecks.length} historical checks…`);
 
       timeMachinePromise = background(
-        withBoundedConcurrency(plan.timeMachineChecks, 4, async (check): Promise<TimeMachineRecord> => {
+        withBoundedConcurrency(plan.timeMachineChecks, 2, async (check): Promise<TimeMachineRecord> => {
           emitAndLog(
             "TIME_MACHINE",
             `Checking "${check.target}" as of ${check.asOfIso} for claim ${check.claimId}…`
@@ -323,11 +323,11 @@ export async function runVerificationPipeline(
     }
 
     // ── Step 3: SEARCH ────────────────────────────────────────────────────────
-    emitAndLog("SEARCH", `Running ${plan.searchQueries.length} Keenable searches (max 6 concurrent)…`);
+    emitAndLog("SEARCH", `Running ${plan.searchQueries.length} Keenable searches (max 4 concurrent)…`);
 
     const searchResults: Array<{ query: string; results: SearchResultItem[] }> = [];
 
-    await withBoundedConcurrency(plan.searchQueries, 6, async (sq) => {
+    await withBoundedConcurrency(plan.searchQueries, 4, async (sq) => {
       emitAndLog("SEARCH", `Searching: ${sq.query}`);
       keenableSearches++;
       const res = await searchWeb(sq.query, { maxResults: 8 });
@@ -401,7 +401,7 @@ export async function runVerificationPipeline(
 
     const fetchedPages: FetchedPageRecord[] = [];
 
-    await withBoundedConcurrency(urlsToFetch, 6, async (url) => {
+    await withBoundedConcurrency(urlsToFetch, 4, async (url) => {
       emitAndLog("FETCH", `Fetching: ${url}`);
       keenableFetches++;
       const res = await fetchPage(url);
