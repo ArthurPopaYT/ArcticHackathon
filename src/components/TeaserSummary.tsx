@@ -63,7 +63,7 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
       </div>
 
       {/* 4-column metric strip */}
-      <div className="grid grid-cols-4 divide-x divide-zinc-800 rounded-lg border border-zinc-800 bg-[#111113]">
+      <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-zinc-800 rounded-lg border border-zinc-800 bg-[#111113]">
         <MetricCell value={summary.verifiedCount} label="Verified" />
         <MetricCell
           value={summary.privateUnverifiableCount}
@@ -147,25 +147,13 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
                   )}
                 </div>
 
-                {/* Blurred locked receipt preview strip */}
-                <div
-                  className="relative rounded-md border border-zinc-800 bg-[#18181B] overflow-hidden h-14 select-none"
-                  aria-label="Receipt preview locked"
-                >
-                  <div
-                    className="absolute inset-0 flex items-center px-4 gap-4 opacity-20 pointer-events-none"
-                    aria-hidden
-                  >
-                    <div className="h-2 bg-zinc-500 rounded w-28" />
-                    <div className="h-2 bg-zinc-500 rounded w-16" />
-                    <div className="h-2 bg-zinc-500 rounded w-36" />
-                    <div className="h-2 bg-zinc-500 rounded w-20" />
-                  </div>
-                  <div className="absolute inset-0 backdrop-blur-sm bg-[#111113]/70 flex items-center justify-center">
-                    <span className="text-xs text-zinc-500">
-                      Source receipts locked
-                    </span>
-                  </div>
+                {/* Gated receipt footer */}
+                <div className="border-t border-zinc-800/70 pt-2.5 flex items-center justify-between text-xs text-zinc-500">
+                  <span>
+                    {claim.evidenceCount} source receipt
+                    {claim.evidenceCount === 1 ? "" : "s"} &amp; interview
+                    probes gated
+                  </span>
                 </div>
               </div>
             ))}

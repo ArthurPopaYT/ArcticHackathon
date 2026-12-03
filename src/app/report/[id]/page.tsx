@@ -177,18 +177,16 @@ function ReportView() {
 
 export default function ReportPage() {
   return (
-    <main className="min-h-screen bg-[#09090B] text-[#FAFAFA]">
-      <div className="max-w-2xl mx-auto px-4 py-12">
-        <Suspense
-          fallback={
-            <div className="flex items-center justify-center py-24">
-              <span className="text-sm text-zinc-500">Loading…</span>
-            </div>
-          }
-        >
-          <ReportView />
-        </Suspense>
-      </div>
-    </main>
+    <div className="max-w-3xl mx-auto px-5 py-10">
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center py-24">
+            <span className="text-sm text-zinc-500">Loading…</span>
+          </div>
+        }
+      >
+        <ReportView />
+      </Suspense>
+    </div>
   );
 }

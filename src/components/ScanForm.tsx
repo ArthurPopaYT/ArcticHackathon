@@ -10,7 +10,7 @@ interface ScanFormProps {
 }
 
 const inputClass =
-  "w-full bg-[#111113] border border-zinc-700 rounded-md px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 focus:ring-1 focus:ring-zinc-500 transition-colors";
+  "w-full bg-[#111113] border border-zinc-700 rounded-md px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 focus:ring-1 focus:ring-zinc-400 transition-colors";
 
 export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
   const [name, setName] = useState("");
@@ -59,7 +59,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
       const data = await res.json();
       const extracted: string = data.text ?? "";
-      const pages: number = data.pageCount ?? 0;
+      const pages: number = data.totalPages ?? data.pageCount ?? 0;
 
       setPageCount(pages);
       setBioText((prev) =>
@@ -77,8 +77,9 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const hasAnchor =
-      anchorUrl.trim() || handle.trim() || companyOrOrg.trim();
+    const hasAnchor = Boolean(
+      anchorUrl.trim() || handle.trim() || companyOrOrg.trim() || bioText.trim()
+    );
 
     if (!hasAnchor) {
       setAnchorError(true);
@@ -115,52 +116,19 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
         </div>
       </div>
 
-      {/* Full Name */}
-      <div className="space-y-1.5">
-        <label className="block text-xs font-medium text-zinc-400">
-          Full Name{" "}
-          <span className="font-normal text-zinc-600">(required)</span>
-        </label>
-        <input
-          type="text"
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Mitchell Hashimoto"
-          className={inputClass}
-        />
-      </div>
-
-      {/* Anchor Inputs */}
-      <div className="space-y-3">
+      {/* Row 1: Full Name + Company or University */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <label className="block text-xs font-medium text-zinc-400">
-            Profile URL
-          </label>
-          <input
-            type="url"
-            value={anchorUrl}
-            onChange={(e) => {
-              setAnchorUrl(e.target.value);
-              setAnchorError(false);
-            }}
-            placeholder="https://linkedin.com/in/..."
-            className={inputClass}
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-zinc-400">
-            Handle
+            Full Name{" "}
+            <span className="font-normal text-zinc-600">(required)</span>
           </label>
           <input
             type="text"
-            value={handle}
-            onChange={(e) => {
-              setHandle(e.target.value);
-              setAnchorError(false);
-            }}
-            placeholder="@username or GitHub handle"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Mitchell Hashimoto"
             className={inputClass}
           />
         </div>
@@ -180,15 +148,52 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
             className={inputClass}
           />
         </div>
+      </div>
 
+      {/* Row 2: Profile URL + Handle */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <label className="block text-xs font-medium text-zinc-400">
+            Profile URL
+          </label>
+          <input
+            type="url"
+            value={anchorUrl}
+            onChange={(e) => {
+              setAnchorUrl(e.target.value);
+              setAnchorError(false);
+            }}
+            placeholder="https://github.com/username or website"
+            className={inputClass}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="block text-xs font-medium text-zinc-400">
+            Handle
+          </label>
+          <input
+            type="text"
+            value={handle}
+            onChange={(e) => {
+              setHandle(e.target.value);
+              setAnchorError(false);
+            }}
+            placeholder="@username or GitHub handle"
+            className={inputClass}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1">
         <p className="text-xs text-zinc-500">
           Name + at least one anchor required — bare name searches are
           disabled.
         </p>
-
         {anchorError && (
           <p className="text-xs text-rose-400">
-            Provide a Profile URL, Handle, or Company to anchor the search.
+            Provide a Profile URL, Handle, Company, or pasted Bio to anchor the
+            search.
           </p>
         )}
       </div>

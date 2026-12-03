@@ -173,7 +173,7 @@ export default function FullDossier({ report }: { report: ScanReport }) {
       </div>
 
       {/* Metric strip */}
-      <div className="grid grid-cols-4 divide-x divide-zinc-800 rounded-lg border border-zinc-800 bg-[#111113]">
+      <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-zinc-800 rounded-lg border border-zinc-800 bg-[#111113]">
         <MetricCell value={summary.verifiedCount} label="Verified" />
         <MetricCell
           value={summary.privateUnverifiableCount}
@@ -247,7 +247,7 @@ export default function FullDossier({ report }: { report: ScanReport }) {
               className="rounded-lg border border-zinc-800 bg-[#111113] divide-y divide-zinc-800"
             >
               {/* Claim header */}
-              <div className="p-4 space-y-2">
+              <div className="p-5 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <VerdictBadge bucket={claim.bucket} />
                   <span className="text-xs text-zinc-500">
@@ -272,7 +272,7 @@ export default function FullDossier({ report }: { report: ScanReport }) {
 
               {/* Time Machine Diff */}
               {claim.timeMachineDiff && (
-                <div className="p-4 bg-[#18181B] space-y-3">
+                <div className="p-5 bg-[#18181B] space-y-3">
                   <p className="text-xs font-medium text-zinc-400">
                     Time Machine Diff
                   </p>
@@ -325,16 +325,13 @@ export default function FullDossier({ report }: { report: ScanReport }) {
 
               {/* Source Receipts */}
               {claim.evidence.length > 0 && (
-                <div className="p-4 space-y-3">
+                <div className="p-5 space-y-3">
                   <p className="text-xs font-medium text-zinc-400">
                     Source Receipts
                   </p>
-                  <div className="space-y-3">
+                  <div className="divide-y divide-zinc-800/70">
                     {claim.evidence.map((ev, i) => (
-                      <div
-                        key={i}
-                        className="rounded-md border border-zinc-800 bg-[#18181B] p-3 space-y-2"
-                      >
+                      <div key={i} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <SourceTierBadge tier={ev.tier} />
                           {ev.capturedAt && (

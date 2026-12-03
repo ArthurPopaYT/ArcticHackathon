@@ -1,12 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Link from "next/link";
 import ScanForm from "@/components/ScanForm";
 import AgentStream from "@/components/AgentStream";
 import TeaserSummary from "@/components/TeaserSummary";
 import FullDossier from "@/components/FullDossier";
-import { BRAND } from "@/config/brand";
 import type {
   ScanInput,
   StreamEvent,
@@ -38,7 +36,9 @@ export default function HomePage() {
   useEffect(() => {
     fetch("/api/config")
       .then((r) => r.json())
-      .then((data: ConfigStatus) => setConfigStatus(data))
+      .then((data: { envStatus?: ConfigStatus }) =>
+        setConfigStatus(data.envStatus ?? null)
+      )
       .catch(() => {
         // /api/config not yet implemented — banner stays hidden
       });
@@ -79,57 +79,48 @@ export default function HomePage() {
       const decoder = new TextDecoder();
       let buffer = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        // Keep incomplete last line in buffer for next chunk
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const raw = line.slice(6).trim();
-          if (!raw) continue;
-
-          try {
-            const payload = JSON.parse(raw) as {
-              type: string;
-              event?: StreamEvent;
-              report?: AnyReport;
-              message?: string;
-            };
-
-            if (payload.type === "log" && payload.event) {
-              setStreamEvents((prev) => [...prev, payload.event!]);
-            } else if (payload.type === "complete" && payload.report) {
-              setReport(payload.report);
-            } else if (payload.type === "error") {
-              setScanError(payload.message ?? "Scan failed.");
-            }
-            // "meta" events are silently acknowledged
-          } catch {
-            // Malformed SSE chunk — skip
+      function processFrame(frame: string) {
+        let eventName = "";
+        let dataStr = "";
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event: ")) eventName = line.slice(7).trim();
+          else if (line.startsWith("data: ")) dataStr = line.slice(6).trim();
+        }
+        if (!dataStr) return;
+        try {
+          if (eventName === "log") {
+            setStreamEvents((prev) => [
+              ...prev,
+              JSON.parse(dataStr) as StreamEvent,
+            ]);
+          } else if (eventName === "complete") {
+            setReport(JSON.parse(dataStr) as AnyReport);
+          } else if (eventName === "error") {
+            setScanError(
+              (JSON.parse(dataStr) as { message?: string }).message ??
+                "Scan failed."
+            );
           }
+          // "meta" events silently acknowledged
+        } catch {
+          // Malformed frame — skip
         }
       }
 
-      // Flush any remaining data in buffer
-      if (buffer.startsWith("data: ")) {
-        const raw = buffer.slice(6).trim();
-        if (raw) {
-          try {
-            const payload = JSON.parse(raw) as {
-              type: string;
-              report?: AnyReport;
-            };
-            if (payload.type === "complete" && payload.report) {
-              setReport(payload.report);
-            }
-          } catch {
-            // Skip
-          }
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          // Flush trailing buffered frame
+          if (buffer.trim()) processFrame(buffer);
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+
+        for (const frame of frames) {
+          if (frame.trim()) processFrame(frame);
         }
       }
     } catch (err) {
@@ -142,87 +133,80 @@ export default function HomePage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#09090B] text-[#FAFAFA]">
-      <div className="max-w-2xl mx-auto px-4 py-12 space-y-8">
-        {/* Setup banner */}
-        {!bannerDismissed && missingCapabilities.length > 0 && (
-          <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 px-4 py-3 flex items-start justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="text-xs font-medium text-amber-400">
-                Setup incomplete
-              </p>
-              <p className="text-xs text-[#A1A1AA]">
-                Missing: {missingCapabilities.join(", ")}.
-              </p>
-            </div>
-            <button
-              onClick={() => setBannerDismissed(true)}
-              className="text-xs text-zinc-500 hover:text-zinc-300 shrink-0 transition-colors"
-            >
-              Dismiss
-            </button>
+    <div className="max-w-3xl mx-auto px-5 py-10 space-y-8">
+      {/* Setup banner */}
+      {!bannerDismissed && missingCapabilities.length > 0 && (
+        <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 px-4 py-3 flex items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="text-xs font-medium text-amber-400">
+              Setup incomplete
+            </p>
+            <p className="text-xs text-[#A1A1AA]">
+              Missing: {missingCapabilities.join(", ")}.
+            </p>
           </div>
-        )}
-
-        {/* Header */}
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold text-[#FAFAFA]">
-            {BRAND.name}
-          </h1>
-          <p className="text-sm text-[#A1A1AA]">{BRAND.tagline}</p>
+          <button
+            onClick={() => setBannerDismissed(true)}
+            className="text-xs text-zinc-500 hover:text-zinc-300 shrink-0 transition-colors"
+          >
+            Dismiss
+          </button>
         </div>
+      )}
+
+      {/* Header */}
+      <div className="space-y-1">
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
+          Check proof of work before you hire or invest.
+        </h1>
+        <p className="text-sm text-zinc-400">
+          Cross-checks public commits, corporate timelines, and paid PR claims
+          against verifiable web sources.
+        </p>
+      </div>
 
         {/* Scan Form */}
-        <div className="rounded-lg border border-zinc-800 bg-[#111113] p-5">
-          <ScanForm onSubmit={handleScan} isScanning={isScanning} />
-        </div>
-
-        {/* Error state */}
-        {scanError && (
-          <div className="rounded-lg border border-rose-800/40 bg-rose-950/20 px-4 py-3">
-            <p className="text-xs text-rose-400">{scanError}</p>
-          </div>
-        )}
-
-        {/* Agent stream */}
-        {(streamEvents.length > 0 || isScanning) && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-zinc-500">Agent log</span>
-              {!isScanning && streamEvents.length > 0 && (
-                <button
-                  onClick={() => setStreamVisible((v) => !v)}
-                  className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors"
-                >
-                  {streamVisible ? "Collapse" : "Expand"}
-                </button>
-              )}
-            </div>
-            {streamVisible && (
-              <AgentStream events={streamEvents} isRunning={isScanning} />
-            )}
-          </div>
-        )}
-
-        {/* Result */}
-        {report && (
-          <div className="space-y-6">
-            <div className="flex items-center">
-              <Link
-                href={`/report/${report.id}`}
-                className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors"
-              >
-                Shareable report link →
-              </Link>
-            </div>
-            {isUnlocked(report) ? (
-              <FullDossier report={report} />
-            ) : (
-              <TeaserSummary report={report} />
-            )}
-          </div>
-        )}
+      <div className="rounded-lg border border-zinc-800 bg-[#111113] p-5">
+        <ScanForm onSubmit={handleScan} isScanning={isScanning} />
       </div>
-    </main>
+
+      {/* Error state */}
+      {scanError && (
+        <div className="rounded-lg border border-rose-800/40 bg-rose-950/20 px-4 py-3">
+          <p className="text-xs text-rose-400">{scanError}</p>
+        </div>
+      )}
+
+      {/* Agent stream */}
+      {(streamEvents.length > 0 || isScanning) && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-zinc-500">Agent log</span>
+            {!isScanning && streamEvents.length > 0 && (
+              <button
+                onClick={() => setStreamVisible((v) => !v)}
+                className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors"
+              >
+                {streamVisible ? "Collapse" : "Expand"}
+              </button>
+            )}
+          </div>
+          {streamVisible && (
+            <AgentStream events={streamEvents} isRunning={isScanning} />
+          )}
+        </div>
+      )}
+
+      {/* Result */}
+      {report && (
+        <div className="space-y-6">
+          {isUnlocked(report) ? (
+            <FullDossier report={report} />
+          ) : (
+            <TeaserSummary report={report} />
+          )}
+        </div>
+      )}
+    </div>
   );
 }
