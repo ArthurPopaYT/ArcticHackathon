@@ -335,3 +335,62 @@ export function parseLinkedInPdfText(rawText: string): ParsedLinkedInPdf {
     certInEducationRisk: detectCertInEducation(educations),
   };
 }
+
+const URL_LABEL = /^\((?:LinkedIn|Company|Personal|Portfolio|Blog|Other|RSS Feed)\)$/i;
+const EDU_DEGREE_LINE = /·\s*\(|\(\s*(?:[A-Z][a-z]+ )?\d{4}\s*[-–]/;
+
+/**
+ * Readable version of a LinkedIn PDF's text for the Bio box. Only page footers are
+ * dropped; everything else stays (sidebar honors and skills are claims too):
+ * wrapped URLs and their "(Company)" labels are re-joined, soft-wrapped sentences
+ * are joined, and a blank line separates sections, the profile header, jobs and schools.
+ */
+export function cleanLinkedInText(rawText: string): string {
+  const allHeaders = new Set([...Array.from(SIDEBAR_HEADERS), ...Array.from(MAIN_HEADERS)]);
+  const isHeader = (l: string) => allHeaders.has(l.toLowerCase());
+  const isStructural = (l: string) => isHeader(l) || DATE_LINE.test(l) || DURATION_LINE.test(l);
+
+  const raw = cleanLines(rawText);
+  // Line j opens a new entry: a role or company (a date line follows), a school or a degree line, or a URL.
+  const opensEntry = (j: number) =>
+    DATE_LINE.test(raw[j + 1] ?? "") ||
+    DATE_LINE.test(raw[j + 2] ?? "") ||
+    EDU_DEGREE_LINE.test(raw[j]) ||
+    EDU_DEGREE_LINE.test(raw[j + 1] ?? "") ||
+    /^(?:www\.|https?:\/\/)/i.test(raw[j]);
+
+  const lines: string[] = [];
+  for (let j = 0; j < raw.length; j++) {
+    const l = raw[j];
+    const prev = lines[lines.length - 1];
+    if (prev && URL_LABEL.test(l)) {
+      lines[lines.length - 1] = `${prev} ${l}`;
+    } else if (
+      prev &&
+      prev.length >= 55 &&
+      !/[.!?:;)]$/.test(prev) &&
+      !isStructural(prev) &&
+      !isStructural(l) &&
+      !opensEntry(j)
+    ) {
+      lines[lines.length - 1] = `${prev} ${l}`; // sentence wrapped by the PDF column
+    } else {
+      lines.push(l);
+    }
+  }
+
+  const name = parseLinkedInPdfText(rawText).name;
+  const nameIdx = name ? lines.indexOf(name) : -1;
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    const prev = lines[i - 1] ?? "";
+    const startsBlock =
+      isHeader(l) ||
+      i === nameIdx ||
+      (DATE_LINE.test(lines[i + 2] ?? "") && !isStructural(l) && !isHeader(prev)) ||
+      (EDU_DEGREE_LINE.test(lines[i + 1] ?? "") && !EDU_DEGREE_LINE.test(l) && !isHeader(prev));
+    if (startsBlock && out.length > 0 && out[out.length - 1] !== "") out.push("");
+    out.push(l);
+  });
+  return out.join("\n").trim();
+}

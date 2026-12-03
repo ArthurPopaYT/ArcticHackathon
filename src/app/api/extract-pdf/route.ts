@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractText } from "unpdf";
-import { parseLinkedInPdfText } from "@/lib/linkedin-parser";
+import { cleanLinkedInText, parseLinkedInPdfText } from "@/lib/linkedin-parser";
 
 export const runtime = "nodejs";
 
@@ -47,7 +47,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const parsed = parseLinkedInPdfText(text);
 
-    return NextResponse.json({ text, totalPages, parsed });
+    // LinkedIn exports: send a readable version for the Bio box (no page footers or broken lines).
+    const displayText = parsed.isLinkedInPdf ? cleanLinkedInText(text) : text;
+
+    return NextResponse.json({ text: displayText, totalPages, parsed });
   } catch (err) {
     const message = err instanceof Error ? err.message : "PDF extraction failed.";
     return NextResponse.json({ error: message }, { status: 500 });
