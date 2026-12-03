@@ -246,10 +246,10 @@ function testUnitEconomics(): void {
   const ue = planUnitEconomics();
   const unlock = ue.plans.find((p) => p.plan === "ONE_TIME_UNLOCK");
   const pro = ue.plans.find((p) => p.plan === "PRO_MONTHLY");
-  check("econ: unlock ≈ 83% margin ($4.15 GP)", unlock?.grossMarginPct === 83.2 && unlock?.grossProfitUsd === 4.15, JSON.stringify(unlock));
-  check("econ: Pro worst case (15 used) ≈ 81.8%", pro?.grossMarginPct === 81.8 && pro?.cogsUsd === 3.75, JSON.stringify(pro));
-  check("econ: teaser is pure cost", ue.plans[0]?.grossProfitUsd === -0.25);
-  check("econ: break-even teaser conversion ≈ 5.7%", ue.breakEvenTeaserConversionPct === 5.7, String(ue.breakEvenTeaserConversionPct));
+  check("econ: unlock ≈ 84% margin ($4.21 GP)", unlock?.grossMarginPct === 84.4 && unlock?.grossProfitUsd === 4.21, JSON.stringify(unlock));
+  check("econ: Pro worst case (15 used) ≈ 84.9%", pro?.grossMarginPct === 84.9 && pro?.cogsUsd === 2.85, JSON.stringify(pro));
+  check("econ: teaser is pure cost", ue.plans[0]?.grossProfitUsd === -0.19);
+  check("econ: break-even teaser conversion ≈ 4.3%", ue.breakEvenTeaserConversionPct === 4.3, String(ue.breakEvenTeaserConversionPct));
 }
 
 function testLedgerFlows(): void {
@@ -322,8 +322,8 @@ function testMarginSummary(): void {
   check("margin: revenue = 2×$29 + $4.99", m.revenueUsd === 62.99 && m.transactions === 3, JSON.stringify(m));
   check("margin: Creem fees = 2×$1.53 + $0.59", m.creemFeesUsd === 3.65, String(m.creemFeesUsd));
   // 6 recorded scans + 16 unlocks with no recorded scan (15 VC + rpt_x + rpt_veera, minus rpt_alex) = 22.
-  check("margin: COGS counts every scan, incl. unrecorded unlocks", m.scans === 22 && m.cogsUsd === 5.5, `${m.scans} scans, $${m.cogsUsd}`);
-  check("margin: gross profit $53.84 (85.5%)", m.grossProfitUsd === 53.84 && m.grossMarginPct === 85.5, `${m.grossProfitUsd} / ${m.grossMarginPct}`);
+  check("margin: COGS counts every scan, incl. unrecorded unlocks", m.scans === 22 && m.cogsUsd === 4.18, `${m.scans} scans, $${m.cogsUsd}`);
+  check("margin: gross profit $55.16 (87.6%)", m.grossProfitUsd === 55.16 && m.grossMarginPct === 87.6, `${m.grossProfitUsd} / ${m.grossMarginPct}`);
   check("margin: Pro breakage tracked", m.creditsExpiredUnused === 14, String(m.creditsExpiredUnused));
   check("margin: revenue by source", m.revenueBySourceUsd.PRO_MONTHLY === 58 && m.revenueBySourceUsd.ONE_TIME_UNLOCK === 4.99);
   check("margin: time window filters", computeMarginSummary({ from: new Date("2027-01-01T00:00:00Z") }).transactions === 0);

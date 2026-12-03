@@ -137,7 +137,7 @@ export default function CompaniesPage() {
           Candidate verification for recruiting teams and VCs
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
-          Each dossier costs at most about{" "}
+          Each dossier costs roughly{" "}
           <span className="font-mono tabular-nums text-zinc-200">{COGS_PER_SCAN_LABEL}</span> in compute,
           so plans are simple Creem metered subscriptions with predictable
           overage. Every report is built for human oversight under EU AI Act

@@ -1,6 +1,6 @@
 # 🎯 AMIR'S 1-PAGE CHEAT SHEET (read this, then pitch)
 
-**Live:** https://verifyr-phi.vercel.app · **Card:** `4242 4242 4242 4242`, any future date, any CVC · **Say "fictional"** for Veera and Alex.
+**Live:** https://verifyr-phi.vercel.app · **Card:** `4111 1111 1111 1111`, any future date, any CVC · **Say "fictional"** for Veera and Alex.
 **Numbers:** $0.19 per dossier · 84% margin · $4.99 / $29 a month · 81.5% private (Octoverse 2025) · 15/15 benchmark, 0 false flags · 14 engines · EU AI Act Art. 14.
 **Never say:** "Time Machine works" · "compliant" · "100% accurate" · "liar / fraud / LARPer score" · "82%".
 
@@ -32,7 +32,7 @@ Pre-open 3 tabs: **Mitchell**, **Veera**, **Alex (teaser, not unlocked)**. On-sc
 | 2 | 0:12–0:30 | Click **Verified Public Builder** → **Run Proof-of-Work Scan** | Radar lights up: "Active Engines x / 14" | "Fourteen engines run live: Keenable search and fetch, GitHub forensics, PRH and SEC registries, a tech-release timeline." |
 | 3 | 0:30–0:40 | Mitchell result | Hover a **Tier 1 · Independent** badge | "Mitchell Hashimoto, a real public builder: verified, with every source linked." |
 | 4 | 0:40–0:55 | Veera tab | Point at **Private · Neutral** | "Veera is fictional, a closed-source Nokia engineer. Private work is neutral, zero penalty. Our benchmark: zero false flags on private engineers." |
-| 5 | 0:55–1:15 | Alex teaser → **Get Full Dossier — $4.99** → Creem → `4242…` → pay | Wait on "Confirming Creem payment webhook…" | "Alex is fictional. The teaser shows contradictions; one live Creem checkout, and the webhook unlocks the full dossier." |
+| 5 | 0:55–1:15 | Alex teaser → **Get Full Dossier — $4.99** → Creem → `4111…` → pay | Wait on "Confirming Creem payment webhook…" | "Alex is fictional. The teaser shows contradictions; one live Creem checkout, and the webhook unlocks the full dossier." |
 | 6 | 1:15–1:35 | **Evidence Constellation** → click the CS50 claim; scroll to **Timeline** | Click a node, then a year | "Every claim is wired to its receipts. Harvard is actually CS50x, a free course. The hackathon win isn't on the official winners page." |
 | 7 | 1:35–1:48 | **B2B & Compliance Toolkit** → certificate | Show the hash | "Namesakes are never attributed to the candidate, and every dossier ships with a SHA-256 audit certificate for EU AI Act Article 14 oversight." |
 | 8 | 1:48–2:00 | Back to the top, or a title card | Hold still | "Nineteen cents per dossier, eighty-four percent margin, $4.99 or $29 a month through Creem. LARPQ? checks claims, not people." |
@@ -61,7 +61,7 @@ Pre-open 3 tabs: **Mitchell**, **Veera**, **Alex (teaser, not unlocked)**. On-sc
 | 7 | Phone hotspot on and paired | Fallback for venue Wi-Fi |
 | 8 | Close Slack/Discord/mail; mute laptop | No pop-ups on the projector |
 
-Creem Test Mode card: `4242 4242 4242 4242`, any future expiry, any CVC (confirm in Creem dashboard → Test Mode before the demo).
+Creem Test Mode card: `4111 1111 1111 1111`, any future expiry, any CVC (confirm in Creem dashboard → Test Mode before the demo).
 
 ## The 90 seconds (click-by-click)
 

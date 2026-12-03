@@ -8,8 +8,8 @@ export const PRICING = {
   /** Creem: 3.9% + $0.40 per successful transaction. */
   CREEM_FEE_BPS: 390,
   CREEM_FEE_FIXED_CENTS: 40,
-  /** Keenable search/fetch + Claude per full scan (team estimate $0.20–0.25; we use the high end). */
-  COGS_PER_SCAN_CENTS: 25,
+  /** Keenable search/fetch + Claude per full scan, measured live (reference scan $0.191, docs/FINAL_PITCH_DECK.md). */
+  COGS_PER_SCAN_CENTS: 19,
 } as const;
 
 /** Creem fee for one transaction, in cents. */

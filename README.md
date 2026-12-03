@@ -52,7 +52,7 @@ Code: [`src/lib/keenable.ts`](src/lib/keenable.ts), orchestrated in [`src/lib/ve
 - **Free teaser → $4.99 one-time dossier → $29/mo Recruiter/VC Pro.**
 - `/api/checkout` creates a Creem checkout carrying the `reportId` in metadata. `/api/webhook/creem` verifies the signature (`@creem_io/nextjs` `Webhook`) and unlocks the report. The paid content is only sent to the client after the webhook unlock.
 - Pro metering and the credit ledger: [`src/lib/creem-metering.ts`](src/lib/creem-metering.ts).
-- Unit economics: a scan costs about $0.25 in Keenable + Claude calls, which gives about an 83 % gross margin on a $4.99 unlock. Every report shows its own live cost and latency telemetry.
+- Unit economics: a scan costs about $0.19 in Keenable + Claude calls (measured live per scan), which gives about an 84 % gross margin on a $4.99 unlock after Creem's fee. Every report shows its own live cost and latency telemetry.
 
 ## How a scan works
 
@@ -79,7 +79,7 @@ Design rules:
 
 ## Stack
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind · Anthropic Claude (Sonnet) · Keenable API · Creem (`@creem_io/nextjs`) · `unpdf` · deployed on Vercel.
+Next.js 15 (App Router) · React 19 · TypeScript · Tailwind · Anthropic Claude (Haiku 4.5 for claim extraction, Sonnet 4.6 for the dossier) · Keenable API · Creem (`@creem_io/nextjs`) · `unpdf` · deployed on Vercel.
 
 ```
 src/
