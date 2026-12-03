@@ -178,6 +178,11 @@ export default function HomePage() {
   }
 
   return (
+    <div className="relative isolate overflow-x-clip">
+    <div
+      aria-hidden="true"
+      className="hero-aurora pointer-events-none absolute inset-x-0 top-0 h-[420px] -z-10"
+    />
     <div className="max-w-5xl mx-auto px-5 py-10 space-y-8">
       {/* Setup banner */}
       {!bannerDismissed && missingCapabilities.length > 0 && (
@@ -202,8 +207,11 @@ export default function HomePage() {
 
       {/* Hero: text on the canvas; the scan form below is the one primary action */}
       <section className="space-y-3 pt-2">
-        <h1 className="max-w-2xl text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
-          Big claims. Small receipts?
+        <h1 className="max-w-3xl text-3xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-zinc-50">
+          Big claims.{" "}
+          <span className="bg-gradient-to-r from-emerald-300 via-teal-200 to-cyan-300 bg-clip-text text-transparent drop-shadow-[0_0_24px_rgba(16,185,129,0.3)]">
+            Small receipts?
+          </span>
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
           LinkedIn is full of impressive titles and extraordinary claims. We
@@ -233,7 +241,7 @@ export default function HomePage() {
       </section>
 
       {/* Scan Form */}
-      <div className="rounded-2xl border border-zinc-800 bg-[#111113] p-5 sm:p-6">
+      <div className="rounded-2xl border border-zinc-800/90 bg-[#111113]/95 backdrop-blur-sm p-5 sm:p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.09),0_24px_64px_-24px_rgba(16,185,129,0.22)]">
         <ScanForm onSubmit={handleScan} isScanning={isScanning} />
       </div>
 
@@ -305,6 +313,7 @@ export default function HomePage() {
         steps={HOW_IT_WORKS_STEPS}
         footer={<MethodologyPanel />}
       />
+    </div>
     </div>
   );
 }

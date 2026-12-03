@@ -527,21 +527,23 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
       </div>
 
       {/* Submit */}
-      <button
-        type="submit"
-        disabled={isBusy}
-        aria-busy={isBusy}
-        aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}
-        className={`w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-[10px] bg-zinc-100 text-zinc-950 font-medium text-sm hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111113]`}
-      >
-        <span>{isScanning ? "Scanning…" : "Run Proof-of-Work Scan"}</span>
-        <kbd
-          aria-hidden="true"
-          className="hidden sm:inline font-mono text-[11px] font-normal text-zinc-500"
+      <div className={`cta-glow-wrap ${isBusy ? "opacity-50 pointer-events-none" : ""}`}>
+        <button
+          type="submit"
+          disabled={isBusy}
+          aria-busy={isBusy}
+          aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}
+          className="relative z-10 w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-[10.5px] bg-zinc-50 text-zinc-950 font-semibold text-sm hover:bg-white transition-colors disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111113]"
         >
-          {isMac ? "⌘↵" : "Ctrl+↵"}
-        </kbd>
-      </button>
+          <span>{isScanning ? "Scanning…" : "Run Proof-of-Work Scan"}</span>
+          <kbd
+            aria-hidden="true"
+            className="hidden sm:inline font-mono text-[11px] font-normal text-zinc-500"
+          >
+            {isMac ? "⌘↵" : "Ctrl+↵"}
+          </kbd>
+        </button>
+      </div>
     </form>
   );
 }
