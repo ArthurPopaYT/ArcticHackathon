@@ -51,6 +51,7 @@ export async function toTeaserReport(report: ScanReport): Promise<TeaserReport> 
     streamLog: report.streamLog,
     error: report.error,
     sealedReport: sealedReportToken,
+    ...(report.cachedFallback ? { cachedFallback: true, cachedAt: report.cachedAt } : {}),
   };
 }
 

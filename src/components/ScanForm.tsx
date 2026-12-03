@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { ScanInput } from "@/types/dossier";
 import { DEMO_PRESETS } from "@/config/presets";
+import type {
+  CertInEducationRisk,
+  ParsedLinkedInPdf,
+} from "@/lib/linkedin-parser";
 
 interface ScanFormProps {
   onSubmit: (input: ScanInput) => void;
@@ -31,6 +35,12 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [certInEducationRisk, setCertInEducationRisk] = useState<
+    CertInEducationRisk | undefined
+  >(undefined);
+  const [pdfParsedSummary, setPdfParsedSummary] = useState<string | null>(
+    null
+  );
   const [isMac, setIsMac] = useState(false);
 
   const isBusy = isScanning || isExtracting;
@@ -51,7 +61,22 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
     setAnchorError(false);
     setExtractError(null);
     setPageCount(null);
+    setCertInEducationRisk(undefined);
+    setPdfParsedSummary(null);
     setActivePresetId(preset.id);
+  }
+
+  function firstNonLinkedInUrl(urls: string[] | undefined): string | undefined {
+    for (const raw of urls ?? []) {
+      try {
+        if (!new URL(raw).hostname.toLowerCase().includes("linkedin.com")) {
+          return raw;
+        }
+      } catch {
+        // skip malformed URL
+      }
+    }
+    return undefined;
   }
 
   async function handlePdfChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -60,6 +85,8 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
     setIsExtracting(true);
     setExtractError(null);
+    setCertInEducationRisk(undefined);
+    setPdfParsedSummary(null);
 
     try {
       const form = new FormData();
@@ -78,6 +105,24 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
       const data = await res.json();
       const extracted: string = data.text ?? "";
       const pages: number = data.totalPages ?? data.pageCount ?? 0;
+      const parsed: ParsedLinkedInPdf | undefined = data.parsed;
+
+      if (parsed) {
+        if (!name.trim() && parsed.name) setName(parsed.name);
+        if (!companyOrOrg.trim() && parsed.currentCompany) {
+          setCompanyOrOrg(parsed.currentCompany);
+        }
+        if (!anchorUrl.trim()) {
+          const url = firstNonLinkedInUrl(parsed.extractedUrls);
+          if (url) setAnchorUrl(url);
+        }
+      }
+      setCertInEducationRisk(parsed?.certInEducationRisk);
+      setPdfParsedSummary(
+        parsed?.isLinkedInPdf
+          ? "LinkedIn PDF parsed — fields auto-populated"
+          : null
+      );
 
       setPageCount(pages);
       setActivePresetId(null);
@@ -113,6 +158,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
       handle: handle.trim() || undefined,
       companyOrOrg: companyOrOrg.trim() || undefined,
       bioText: bioText.trim() || undefined,
+      ...(certInEducationRisk ? { certInEducationRisk } : {}),
     });
   }
 
@@ -316,6 +362,17 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
             {pageCount !== null && !isExtracting && (
               <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
                 {pageCount} {pageCount === 1 ? "page" : "pages"} extracted
+              </span>
+            )}
+
+            {pdfParsedSummary && !isExtracting && (
+              <span className="ml-2 text-zinc-400">{pdfParsedSummary}</span>
+            )}
+
+            {certInEducationRisk?.flagged && !isExtracting && (
+              <span className="ml-2 text-amber-400/90">
+                Online course listed under Education — will be checked as a
+                possible credential inflation.
               </span>
             )}
 

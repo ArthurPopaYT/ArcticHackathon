@@ -1,3 +1,6 @@
+import type { CertInEducationRisk } from "@/lib/linkedin-parser";
+import type { ScanTelemetry } from "@/lib/telemetry";
+
 export interface ScanInput {
   name: string;
   anchorUrl?: string;
@@ -5,6 +8,7 @@ export interface ScanInput {
   companyOrOrg?: string;
   bioText?: string;
   pdfText?: string;
+  certInEducationRisk?: CertInEducationRisk;
 }
 
 export type VerdictBucket = "VERIFIED" | "PRIVATE_UNVERIFIABLE" | "CONTRADICTED";
@@ -130,6 +134,9 @@ export interface ScanReport {
   paidAuthorityDetected: boolean;
   streamLog: StreamEvent[];
   error?: string;
+  telemetry?: ScanTelemetry;
+  cachedFallback?: boolean;
+  cachedAt?: string;
 }
 
 export interface TeaserClaimPreview {
@@ -158,4 +165,6 @@ export interface TeaserReport {
   streamLog: StreamEvent[];
   error?: string;
   sealedReport?: string;
+  cachedFallback?: boolean;
+  cachedAt?: string;
 }

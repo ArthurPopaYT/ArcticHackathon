@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type { ScanInput, ScanReport, StreamEvent, StreamStage, IdentityWarning, SkippedSource } from "@/types/dossier";
-import { updateReport } from "./store";
+import { updateReport, putReport } from "./store";
 import {
   validateAnchorInput,
   extractClaimsAndPlan,
@@ -14,9 +14,72 @@ import {
   detectPaidPrSignals,
   type SearchResultItem,
 } from "./keenable";
-import { scoreEvidenceSignals, detectSyndicatedPrCopy, detectTwoActiveLives } from "./identity-graph";
+import {
+  scoreEvidenceSignals,
+  detectSyndicatedPrCopy,
+  detectTwoActiveLives,
+  extractProjectTerms,
+} from "./identity-graph";
 import { runMultiPointTimeMachineAudit } from "./time-machine-audit";
 import { inspectGitHubProfile, detectDegreeInflation, analyzeLinkGraph, toIdentityWarnings } from "./detectors";
+import {
+  checkDomainRegistrationRdap,
+  checkArxivAuthor,
+  checkPackageRegistries,
+  registrableDomain,
+  type DomainRegistrationResult,
+  type ArxivAuthorResult,
+  type PackageCheck,
+} from "./registry-detectors";
+import { computeScanTelemetry } from "./telemetry";
+import { getFallbackReport } from "./demo-fallback";
+import { DEMO_PRESETS } from "@/config/presets";
+
+const SHARED_HOSTS = new Set([
+  "github.com",
+  "gitlab.com",
+  "linkedin.com",
+  "x.com",
+  "twitter.com",
+  "medium.com",
+  "substack.com",
+  "youtube.com",
+  "prnewswire.com",
+  "globenewswire.com",
+  "accesswire.com",
+  "businesswire.com",
+  "einpresswire.com",
+]);
+
+const HARD_OUTAGE_PATTERN =
+  /API_KEY|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|TimeoutError|fetch failed|overloaded|502|503|504|429|authentication_error|EAI_AGAIN/i;
+
+function normalizePresetName(s: string | undefined): string {
+  return (s ?? "").replace(/\(fictional\)/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function normalizeHandle(s: string | undefined): string {
+  return (s ?? "").trim().replace(/^@/, "").toLowerCase();
+}
+
+function pickRegistryDomain(candidates: Array<string | undefined>): string | undefined {
+  for (const c of candidates) {
+    if (!c?.trim()) continue;
+    const domain = registrableDomain(c);
+    if (!domain || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain)) continue;
+    if (SHARED_HOSTS.has(domain)) continue;
+    return domain;
+  }
+  return undefined;
+}
+
+function earliestYear(values: Array<string | undefined>): number | undefined {
+  const years: number[] = [];
+  for (const v of values) {
+    for (const m of (v ?? "").match(/\b(19\d{2}|20\d{2})\b/g) ?? []) years.push(parseInt(m, 10));
+  }
+  return years.length > 0 ? Math.min(...years) : undefined;
+}
 
 function makeEvent(stage: StreamStage, message: string, detail?: string): StreamEvent {
   return {
@@ -54,6 +117,13 @@ export async function runVerificationPipeline(
   emit: (event: StreamEvent) => void
 ): Promise<ScanReport> {
   const streamLog: StreamEvent[] = [];
+  const startedAt = Date.now();
+  let keenableSearches = 0;
+  let keenableFetches = 0;
+  let timeMachineQueries = 0;
+  let claudeInputTokens = 0;
+  let claudeOutputTokens = 0;
+  let validationFailed = false;
 
   function emitAndLog(stage: StreamStage, message: string, detail?: string): StreamEvent {
     const event = makeEvent(stage, message, detail);
@@ -69,6 +139,7 @@ export async function runVerificationPipeline(
 
     const validation = validateAnchorInput(input);
     if (!validation.valid) {
+      validationFailed = true;
       throw new Error(validation.error ?? "Invalid input: missing anchor.");
     }
 
@@ -101,11 +172,38 @@ export async function runVerificationPipeline(
     emitAndLog("EXTRACT", "Extracting claims and building search plan…");
 
     const plan = await extractClaimsAndPlan(input);
+    claudeInputTokens += plan.usage?.inputTokens ?? 0;
+    claudeOutputTokens += plan.usage?.outputTokens ?? 0;
 
     emitAndLog(
       "EXTRACT",
       `Extracted ${plan.claims.length} claims, ${plan.searchQueries.length} search queries, ${plan.timeMachineChecks.length} time machine checks.`
     );
+
+    // ── Registry receipts (RDAP / arXiv / npm+PyPI) — run in background, never fatal ──
+    const registryDomain = pickRegistryDomain([
+      input.anchorUrl,
+      ...plan.timeMachineChecks.map((c) => c.target),
+    ]);
+    // Founding-year claims only (time machine checks + STARTUP claims) to avoid
+    // comparing a domain against unrelated education/work years.
+    const claimedStartYear = earliestYear([
+      ...plan.timeMachineChecks.map((c) => c.claimedDate),
+      ...plan.claims.filter((c) => c.category === "STARTUP").map((c) => c.claimedDate ?? c.text),
+    ]);
+    const packageCandidates = Array.from(
+      new Set(extractProjectTerms(input).map((t) => t.toLowerCase()))
+    ).slice(0, 4);
+
+    const registryPromise = Promise.allSettled([
+      registryDomain
+        ? checkDomainRegistrationRdap(registryDomain, claimedStartYear)
+        : Promise.resolve(undefined),
+      checkArxivAuthor(input.name, 5, 12000),
+      packageCandidates.length > 0
+        ? checkPackageRegistries(packageCandidates, input.handle || input.name)
+        : Promise.resolve(undefined),
+    ]);
 
     // ── Step 3: SEARCH ────────────────────────────────────────────────────────
     emitAndLog("SEARCH", `Running ${plan.searchQueries.length} Keenable searches (max 3 concurrent)…`);
@@ -114,6 +212,7 @@ export async function runVerificationPipeline(
 
     await withBoundedConcurrency(plan.searchQueries, 3, async (sq) => {
       emitAndLog("SEARCH", `Searching: ${sq.query}`);
+      keenableSearches++;
       const res = await searchWeb(sq.query, { maxResults: 8 });
       searchResults.push({ query: sq.query, results: res.results });
       emitAndLog("SEARCH", `Got ${res.results.length} results for: ${sq.query}`, res.reason);
@@ -166,6 +265,7 @@ export async function runVerificationPipeline(
           claimedStartYear,
           process.env.KEENABLE_API_KEY ?? ""
         );
+        timeMachineQueries += audit.snapshots.filter((s) => !s.error).length;
 
         const record: TimeMachineRecord = {
           claimId: check.claimId,
@@ -224,6 +324,7 @@ export async function runVerificationPipeline(
 
     await withBoundedConcurrency(urlsToFetch, 3, async (url) => {
       emitAndLog("FETCH", `Fetching: ${url}`);
+      keenableFetches++;
       const res = await fetchPage(url);
 
       if (!res.ok) {
@@ -321,6 +422,54 @@ export async function runVerificationPipeline(
       emitAndLog("VERIFY", "Link graph flags detected", linkGraph.notes.join(" "));
     }
 
+    // ── Registry receipts: collect results ────────────────────────────────────
+    const [domainSettled, arxivSettled, packagesSettled] = await registryPromise;
+    const domainResult: DomainRegistrationResult | undefined =
+      domainSettled.status === "fulfilled" ? domainSettled.value : undefined;
+    const arxivResult: ArxivAuthorResult | undefined =
+      arxivSettled.status === "fulfilled" ? arxivSettled.value : undefined;
+    const packagesResult: PackageCheck[] | undefined =
+      packagesSettled.status === "fulfilled" ? packagesSettled.value : undefined;
+
+    if (domainResult) {
+      const age = domainResult.ageYears !== undefined ? `, ${domainResult.ageYears}y old` : "";
+      const mismatch = domainResult.backdatedMismatch ? " — BACKDATED MISMATCH" : "";
+      emitAndLog(
+        "TIME_MACHINE",
+        `RDAP ${domainResult.domain}: ${domainResult.status}${age}${mismatch}`,
+        domainResult.detail
+      );
+    } else if (registryDomain) {
+      emitAndLog("TIME_MACHINE", `RDAP ${registryDomain}: UNAVAILABLE`, "Registry lookup failed. Not checked; no penalty.");
+    }
+
+    if (arxivResult) {
+      emitAndLog(
+        "SEARCH",
+        arxivResult.status === "FOUND"
+          ? `arXiv: ${arxivResult.papers.length} paper(s) list "${arxivResult.name}" as author`
+          : `arXiv: ${arxivResult.status === "NOT_FOUND" ? "no exact-name papers" : "unavailable"} (neutral)`,
+        arxivResult.detail
+      );
+    } else {
+      emitAndLog("SEARCH", "arXiv: unavailable (neutral)", "Lookup failed. Not checked; no penalty.");
+    }
+
+    const foundPackages = (packagesResult ?? []).filter((p) => p.status === "FOUND");
+    if (foundPackages.length > 0) {
+      emitAndLog(
+        "SEARCH",
+        `Package registries: ${foundPackages.length} match(es) on npm/PyPI`,
+        foundPackages.map((p) => `${p.registry}:${p.packageName}${p.candidateIsMaintainer ? " (maintainer)" : ""}`).join(", ")
+      );
+    }
+
+    const registryChecks = {
+      domain: domainResult,
+      arxiv: arxivResult,
+      packages: packagesResult,
+    };
+
     // ── Step 6: VERIFY ────────────────────────────────────────────────────────
     emitAndLog("VERIFY", "Evaluating evidence and building dossier…");
 
@@ -331,7 +480,38 @@ export async function runVerificationPipeline(
       fetchedPages,
       timeMachineResults,
       detectorBundle: { github, degree, linkGraph },
+      registryChecks,
+      certInEducationRisk: input.certInEducationRisk,
     });
+    claudeInputTokens += dossier.usage?.inputTokens ?? 0;
+    claudeOutputTokens += dossier.usage?.outputTokens ?? 0;
+
+    // ── Deterministic registry / LinkedIn warnings ────────────────────────────
+    const registryWarnings: IdentityWarning[] = [];
+    const certRisk = input.certInEducationRisk;
+    if (certRisk?.flagged) {
+      emitAndLog(
+        "VERIFY",
+        `LinkedIn: ${certRisk.items.length} certificate(s) listed under Education`,
+        certRisk.items.map((i) => `${i.school}${i.degree ? ` — ${i.degree}` : ""}`).join("; ")
+      );
+      for (const item of certRisk.items) {
+        registryWarnings.push({
+          type: "DEGREE_INFLATION",
+          severity: "HIGH",
+          title: `Certificate listed as education: ${item.school}`,
+          detail: `${item.degree ? `"${item.degree}" — ` : ""}${item.reason}`,
+        });
+      }
+    }
+    if (domainResult?.backdatedMismatch) {
+      registryWarnings.push({
+        type: "ACCOUNT_AGE_MISMATCH",
+        severity: "HIGH",
+        title: `${domainResult.domain} registered after the claimed start year`,
+        detail: `RDAP registration ${domainResult.registeredAt?.slice(0, 10) ?? "?"} vs claimed start ${domainResult.claimedStartYear ?? "?"}. Source: ${domainResult.source}`,
+      });
+    }
 
     // Merge deterministic skipped sources (deduplicate by url)
     const skippedByUrl = new Map<string, SkippedSource>();
@@ -345,7 +525,7 @@ export async function runVerificationPipeline(
     const detectorWarnings = toIdentityWarnings({ github, degree, linkGraph });
     const warningSeen = new Set(dossier.identityWarnings.map((w) => `${w.type}|${w.title}`));
     const mergedIdentityWarnings = [...dossier.identityWarnings];
-    for (const w of [...syndicationWarnings, ...twoActiveLivesWarnings, ...detectorWarnings]) {
+    for (const w of [...syndicationWarnings, ...twoActiveLivesWarnings, ...detectorWarnings, ...registryWarnings]) {
       const key = `${w.type}|${w.title}`;
       if (!warningSeen.has(key)) {
         warningSeen.add(key);
@@ -363,6 +543,17 @@ export async function runVerificationPipeline(
       paidAuthorityCount: dossier.claims.filter((c) => c.paidAuthorityFlag).length,
     };
 
+    const telemetry = computeScanTelemetry({
+      keenableSearches,
+      keenableFetches,
+      timeMachineQueries,
+      claudeInputTokens,
+      claudeOutputTokens,
+      durationMs: Date.now() - startedAt,
+      sourcesChecked:
+        fetchedPages.length + (domainResult ? 1 : 0) + (arxivResult ? 1 : 0) + (packagesResult?.length ?? 0),
+    });
+
     const finalReport = updateReport(reportId, {
       status: "COMPLETED",
       claims: dossier.claims,
@@ -371,6 +562,7 @@ export async function runVerificationPipeline(
       paidAuthorityDetected,
       summary: mergedSummary,
       streamLog,
+      telemetry,
     });
 
     emitAndLog(
@@ -382,6 +574,31 @@ export async function runVerificationPipeline(
     return finalReport!;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const errName = err instanceof Error ? err.name : "";
+
+    // ── Hard-outage demo fallback (never on validation failure) ───────────────
+    if (!validationFailed && HARD_OUTAGE_PATTERN.test(`${errName} ${message}`)) {
+      const inputName = normalizePresetName(input.name);
+      const inputHandle = normalizeHandle(input.handle);
+      const preset = DEMO_PRESETS.find(
+        (p) =>
+          (inputName && normalizePresetName(p.name) === inputName) ||
+          (inputHandle && normalizeHandle(p.handle) === inputHandle)
+      );
+      if (preset) {
+        const fallback = getFallbackReport(preset.id, { unlocked: false });
+        if (fallback) {
+          const doneEvent = makeEvent("DONE", "Live API unavailable — loaded CACHED DEMO SNAPSHOT", message);
+          fallback.id = reportId;
+          fallback.input = { ...fallback.input, ...input };
+          fallback.streamLog = [...streamLog, doneEvent];
+          putReport(fallback);
+          emit(doneEvent);
+          return fallback;
+        }
+      }
+    }
+
     emitAndLog("ERROR", `Verification failed: ${message}`);
     const failed = updateReport(reportId, {
       status: "FAILED",

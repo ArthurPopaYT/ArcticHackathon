@@ -6,13 +6,13 @@ import { ChevronDown } from "lucide-react";
 const rows: { title: string; body: React.ReactNode }[] = [
   {
     title:
-      "3-Bucket Neutrality (81.5% of GitHub is private — Octoverse 2025)",
+      "3-Bucket Neutrality (81.5% of GitHub contributions are private — GitHub Octoverse 2025)",
     body: (
       <>
         Claims land in <em>Verified</em>, <em>Private / Unverifiable</em>{" "}
-        (neutral, zero penalty), or <em>Contradicted</em>. Missing public repos
-        never penalize a candidate; Verifyr generates targeted technical and
-        reference questions instead.
+        (neutral, zero penalty), or <em>Contradicted</em>. Most real work is
+        closed-source, so missing public repos never penalize a candidate;
+        Verifyr generates targeted technical and reference questions instead.
       </>
     ),
   },
@@ -38,12 +38,13 @@ const rows: { title: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    title: "EU AI Act & GDPR Safe Design",
+    title: "EU AI Act Art. 14 Human-in-the-Loop Design",
     body: (
       <>
-        No opaque &ldquo;72% LARPer&rdquo; score, no biometric face
-        recognition, no login-wall scraping. Every finding links to an
-        auditable public receipt or a neutral interview question for a human
+        Built for human oversight under EU AI Act Art. 14: no opaque
+        &ldquo;LARP score&rdquo;, no biometric face recognition, no authwall
+        scraping. Every finding links to an auditable public receipt or a
+        neutral interview question, and the final decision stays with a human
         reviewer.
       </>
     ),

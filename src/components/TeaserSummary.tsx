@@ -69,6 +69,16 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
 
   return (
     <div className="space-y-6 min-w-0">
+      {report.cachedFallback === true && (
+        <p
+          role="status"
+          className="rounded-md border border-amber-800/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-400"
+        >
+          CACHED DEMO SNAPSHOT — Live API temporarily unavailable (snapshot
+          from {report.cachedAt ?? "earlier today"}).
+        </p>
+      )}
+
       {/* Header */}
       <div className="min-w-0">
         <h1 className="text-xl font-semibold text-zinc-100 break-words">

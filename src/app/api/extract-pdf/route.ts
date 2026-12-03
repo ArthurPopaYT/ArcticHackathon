@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractText } from "unpdf";
+import { parseLinkedInPdfText } from "@/lib/linkedin-parser";
 
 export const runtime = "nodejs";
 
@@ -44,7 +45,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const text = Array.isArray(rawText) ? rawText.join("\n") : rawText;
 
-    return NextResponse.json({ text, totalPages });
+    const parsed = parseLinkedInPdfText(text);
+
+    return NextResponse.json({ text, totalPages, parsed });
   } catch (err) {
     const message = err instanceof Error ? err.message : "PDF extraction failed.";
     return NextResponse.json({ error: message }, { status: 500 });

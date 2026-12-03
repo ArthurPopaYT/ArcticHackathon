@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ScanReport, ClaimCategory } from "@/types/dossier";
 import { exportDossierToMarkdown } from "@/lib/export-dossier";
+import { isFallbackReport } from "@/lib/demo-fallback";
 import {
   VerdictBadge,
   SourceTierBadge,
@@ -55,6 +56,7 @@ function MetricCell({
 export default function FullDossier({ report }: { report: ScanReport }) {
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
   const linkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { summary, claims, skippedSources, identityWarnings } = report;
   const paidOrTimelineFlags =
@@ -99,8 +101,58 @@ export default function FullDossier({ report }: { report: ScanReport }) {
     URL.revokeObjectURL(url);
   }
 
+  async function handlePrintDossier() {
+    if (isPrinting) return;
+    setIsPrinting(true);
+    try {
+      let sealedReport: string | null = null;
+      try {
+        sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
+      } catch {
+        // sessionStorage unavailable — server store only
+      }
+      const res = await fetch(`/api/report/${report.id}/export-html`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sealedReport ? { sealedReport } : {}),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const html = await res.text();
+      const url = URL.createObjectURL(
+        new Blob([html], { type: "text/html;charset=utf-8" })
+      );
+      // window.open with "noopener" always returns null, so the opener is
+      // severed manually to keep popup-blocked detection working.
+      const win = window.open(url, "_blank");
+      if (!win) {
+        URL.revokeObjectURL(url);
+        window.print();
+        return;
+      }
+      win.opener = null;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
+  }
+
+  const telemetry = report.telemetry;
+  const showFallbackBanner = isFallbackReport(report);
+
   return (
     <div className="space-y-8 min-w-0">
+      {showFallbackBanner && (
+        <p
+          role="status"
+          className="rounded-md border border-amber-800/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-400"
+        >
+          CACHED DEMO SNAPSHOT — Live API temporarily unavailable (snapshot
+          from {report.cachedAt ?? "earlier today"}).
+        </p>
+      )}
+
       {/* Top bar */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -140,10 +192,12 @@ export default function FullDossier({ report }: { report: ScanReport }) {
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
-              className={toolbarButton}
+              onClick={handlePrintDossier}
+              disabled={isPrinting}
+              aria-busy={isPrinting}
+              className={`${toolbarButton} disabled:opacity-60`}
             >
-              Print / Save PDF
+              Print / Save PDF Dossier
             </button>
           </div>
         </div>
@@ -166,6 +220,15 @@ export default function FullDossier({ report }: { report: ScanReport }) {
           label="Paid PR / Timeline Flags"
         />
       </div>
+
+      {telemetry && (
+        <p className="-mt-6 font-mono text-[11px] text-zinc-500 tabular-nums">
+          ${telemetry.estimatedCostUsd.toFixed(2)} COGS ·{" "}
+          {Math.round(telemetry.grossMarginPercent)}% margin ·{" "}
+          {telemetry.sourcesChecked} sources ·{" "}
+          {telemetry.durationSeconds.toFixed(1)}s
+        </p>
+      )}
 
       {/* Identity & Paid Authority Warnings */}
       {(identityWarnings.length > 0 || report.paidAuthorityDetected) && (

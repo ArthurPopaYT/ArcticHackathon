@@ -13,6 +13,18 @@ import type {
   ScanSummary,
 } from "@/types/dossier";
 import type { SearchResultItem } from "./keenable";
+import type { DomainRegistrationResult, ArxivAuthorResult, PackageCheck } from "./registry-detectors";
+import type { CertInEducationRisk } from "./linkedin-parser";
+
+export interface ClaudeUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+function addUsage(acc: ClaudeUsage, usage?: { input_tokens?: number | null; output_tokens?: number | null } | null): void {
+  acc.inputTokens += usage?.input_tokens ?? 0;
+  acc.outputTokens += usage?.output_tokens ?? 0;
+}
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-6";
@@ -67,6 +79,7 @@ export interface ExtractedClaimPlan {
   claims: ExtractedClaim[];
   searchQueries: SearchQueryPlan[];
   timeMachineChecks: TimeMachineCheckPlan[];
+  usage?: { inputTokens: number; outputTokens: number };
 }
 
 // ─── Dossier Evaluation Types ─────────────────────────────────────────────────
@@ -100,6 +113,7 @@ export interface DossierOutput {
   identityWarnings: IdentityWarning[];
   paidAuthorityDetected: boolean;
   summary: ScanSummary;
+  usage?: { inputTokens: number; outputTokens: number };
 }
 
 // ─── JSON Parser Helper ───────────────────────────────────────────────────────
@@ -122,7 +136,11 @@ function parseJsonFromClaude(raw: string): unknown {
   }
 }
 
-async function parseJsonFromClaudeWithRepair(raw: string, repairContext: string): Promise<unknown> {
+async function parseJsonFromClaudeWithRepair(
+  raw: string,
+  repairContext: string,
+  usageAcc?: ClaudeUsage
+): Promise<unknown> {
   const first = parseJsonFromClaude(raw);
   if (first !== null) return first;
 
@@ -138,6 +156,7 @@ async function parseJsonFromClaudeWithRepair(raw: string, repairContext: string)
       },
     ],
   });
+  if (usageAcc) addUsage(usageAcc, repairMsg.usage);
 
   const repairText = repairMsg.content
     .filter((b) => b.type === "text")
@@ -206,10 +225,13 @@ Rules:
     .map((b) => (b as { type: "text"; text: string }).text)
     .join("");
 
-  const parsed = await parseJsonFromClaudeWithRepair(rawText, "claim extraction plan");
+  const usage: ClaudeUsage = { inputTokens: 0, outputTokens: 0 };
+  addUsage(usage, response.usage);
+
+  const parsed = await parseJsonFromClaudeWithRepair(rawText, "claim extraction plan", usage);
 
   if (!parsed || typeof parsed !== "object") {
-    return { claims: [], searchQueries: [], timeMachineChecks: [] };
+    return { claims: [], searchQueries: [], timeMachineChecks: [], usage };
   }
 
   const p = parsed as Record<string, unknown>;
@@ -219,6 +241,7 @@ Rules:
     timeMachineChecks: Array.isArray(p.timeMachineChecks)
       ? (p.timeMachineChecks as TimeMachineCheckPlan[])
       : [],
+    usage,
   };
 }
 
@@ -231,8 +254,23 @@ export async function evaluateEvidenceAndBuildDossier(params: {
   fetchedPages: FetchedPageRecord[];
   timeMachineResults: TimeMachineRecord[];
   detectorBundle?: DetectorBundle;
+  registryChecks?: { domain?: DomainRegistrationResult; arxiv?: ArxivAuthorResult; packages?: PackageCheck[] };
+  certInEducationRisk?: CertInEducationRisk;
 }): Promise<DossierOutput> {
-  const { input, claims, searchResults, fetchedPages, timeMachineResults, detectorBundle } = params;
+  const {
+    input,
+    claims,
+    searchResults,
+    fetchedPages,
+    timeMachineResults,
+    detectorBundle,
+    registryChecks,
+    certInEducationRisk,
+  } = params;
+
+  const hasRegistryChecks =
+    !!registryChecks &&
+    (!!registryChecks.domain || !!registryChecks.arxiv || (registryChecks.packages?.length ?? 0) > 0);
 
   const deterministicDetectors = detectorBundle
     ? {
@@ -281,6 +319,31 @@ export async function evaluateEvidenceAndBuildDossier(params: {
         companyOrOrg: input.companyOrOrg,
       },
       ...(deterministicDetectors ? { deterministicDetectors } : {}),
+      ...(hasRegistryChecks
+        ? {
+            registryChecks: {
+              domain: registryChecks!.domain,
+              arxiv: registryChecks!.arxiv
+                ? {
+                    name: registryChecks!.arxiv.name,
+                    status: registryChecks!.arxiv.status,
+                    rawHits: registryChecks!.arxiv.rawHits,
+                    detail: registryChecks!.arxiv.detail,
+                    source: registryChecks!.arxiv.source,
+                    papers: registryChecks!.arxiv.papers.slice(0, 5).map((pp) => ({
+                      arxivId: pp.arxivId,
+                      title: pp.title,
+                      published: pp.published,
+                      authors: pp.authors.slice(0, 8),
+                      url: pp.url,
+                    })),
+                  }
+                : undefined,
+              packages: registryChecks!.packages,
+            },
+          }
+        : {}),
+      ...(certInEducationRisk ? { certInEducationRisk } : {}),
       claims,
       searchResults: searchResults.map((s) => ({
         query: s.query,
@@ -340,6 +403,11 @@ MANDATORY RULES:
    - verdict === "UNAVAILABLE": Never penalize the claim. Set timeMachineDiff to null, or if setting it, note neutrally that timeline data was unavailable; mismatch must be false.
    - verdict === "RETROACTIVELY_REWRITTEN" or "BACKDATED_OR_MISSING": Populate claim.timeMachineDiff with checkedAsOf (asOfIso of the earliest probe snapshot), foundInIndex (true if any snapshot foundInIndex is true), mismatch: true, and summary taken verbatim from auditSummary.
    - verdict === "CONSISTENT": Set timeMachineDiff to null (timeline confirms the claim; no note needed).
+11. REGISTRY RECEIPTS & LINKEDIN CERT-IN-EDUCATION: If registryChecks or certInEducationRisk is present in the evidence packet:
+   - Treat registryChecks.domain with status === "FOUND" (RDAP domain registration), registryChecks.arxiv papers (exact normalized author-name matches), and registryChecks.packages entries with status === "FOUND" (npm/PyPI) as TIER_1_INDEPENDENT receipts. Cite their url/source in evidence.
+   - If registryChecks.domain.backdatedMismatch is true: mark the startup/domain founding claim CONTRADICTED and populate its timeMachineDiff with claimedDate (the claimed start year), checkedAsOf (registryChecks.domain.registeredAt), foundInIndex: false, mismatch: true, a summary citing the RDAP registration date (registeredAt), and sourceUrl set to registryChecks.domain.source.
+   - Any registry entry with status === "UNAVAILABLE" is strictly NEUTRAL — zero penalty, never infer anything negative from it.
+   - If certInEducationRisk.flagged is true: mark the affected education claim(s) CONTRADICTED (credential inflation: an online course/certificate listed under Education), cite certInEducationRisk.items[].reason in the summary, and include a DEGREE_INFLATION identityWarning.
 
 Return JSON matching exactly:
 {
@@ -402,7 +470,10 @@ Return JSON matching exactly:
     .map((b) => (b as { type: "text"; text: string }).text)
     .join("");
 
-  const parsed = await parseJsonFromClaudeWithRepair(rawText, "dossier evaluation");
+  const usage: ClaudeUsage = { inputTokens: 0, outputTokens: 0 };
+  addUsage(usage, response.usage);
+
+  const parsed = await parseJsonFromClaudeWithRepair(rawText, "dossier evaluation", usage);
 
   if (!parsed || typeof parsed !== "object") {
     const emptySummary: ScanSummary = {
@@ -423,6 +494,7 @@ Return JSON matching exactly:
       identityWarnings: [],
       paidAuthorityDetected: false,
       summary: emptySummary,
+      usage,
     };
   }
 
@@ -469,7 +541,7 @@ Return JSON matching exactly:
     namesakeSkippedCount,
   };
 
-  return { claims: outputClaims, skippedSources, identityWarnings, paidAuthorityDetected, summary };
+  return { claims: outputClaims, skippedSources, identityWarnings, paidAuthorityDetected, summary, usage };
 }
 
 // Re-export types used by verifier

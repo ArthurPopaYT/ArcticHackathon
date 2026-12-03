@@ -15,6 +15,7 @@ import { sealReport, unsealReport } from "../src/lib/token";
 import type { AtomicClaim, ScanReport } from "../src/types/dossier";
 import * as reportRoute from "../src/app/api/report/[id]/route";
 import * as webhookRoute from "../src/app/api/webhook/creem/route";
+import * as exportHtmlRoute from "../src/app/api/report/[id]/export-html/route";
 // NOTE: the scan route is imported lazily in testBareNameRejection() because
 // src/lib/claude.ts constructs an Anthropic client at module load.
 
@@ -445,6 +446,36 @@ async function testSealedToken(): Promise<void> {
   assertNoLeak("POST cold re-hydrated", cold.raw, cold.json);
 }
 
+async function testHtmlExport(): Promise<void> {
+  section("5. Pro HTML export paywall & XSS guard");
+
+  const lockedRes = await exportHtmlRoute.GET(
+    new NextRequest(`${BASE}/api/report/${lockedId}/export-html`),
+    ctx(lockedId)
+  );
+  const lockedBody = await lockedRes.text();
+  check("export-html locked: HTTP 403", lockedRes.status === 403, `status=${lockedRes.status}`);
+  check(
+    "export-html locked: no printable HTML leaked",
+    !/<!doctype html>/i.test(lockedBody) && !SENTINEL_NEEDLES.some((s) => lockedBody.includes(s))
+  );
+
+  // webhookId was unlocked (ONE_TIME) by testWebhook(); CREEM_API_KEY is creem_test_* → test-mode allowance.
+  const res = await exportHtmlRoute.GET(
+    new NextRequest(`${BASE}/api/report/${webhookId}/export-html`),
+    ctx(webhookId)
+  );
+  const body = await res.text();
+  check("export-html unlocked: HTTP 200", res.status === 200, `status=${res.status}`);
+  check(
+    "export-html unlocked: content-type text/html",
+    (res.headers.get("content-type") ?? "").includes("text/html"),
+    res.headers.get("content-type") ?? "missing"
+  );
+  check("export-html unlocked: body starts with <!doctype html>", body.startsWith("<!doctype html>"));
+  check("export-html unlocked: contains \"Audit Subject\"", body.includes("Audit Subject"));
+}
+
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 function cleanup(): void {
@@ -488,7 +519,7 @@ async function main(): Promise<void> {
   process.env.CREEM_PRODUCT_ID_PRO = "prod_pro_e2e_not_used";
 
   try {
-    for (const t of [testPaywallLeak, testBareNameRejection, testWebhook, testSealedToken]) {
+    for (const t of [testPaywallLeak, testBareNameRejection, testWebhook, testSealedToken, testHtmlExport]) {
       try {
         await t();
       } catch (err) {
