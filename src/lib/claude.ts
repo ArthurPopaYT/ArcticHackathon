@@ -1,0 +1,421 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type {
+  ScanInput,
+  AtomicClaim,
+  ClaimCategory,
+  VerdictBucket,
+  EvidenceItem,
+  SkippedSource,
+  IdentityWarning,
+  InterviewQuestion,
+  TimeMachineDiff,
+  ScanSummary,
+} from "@/types/dossier";
+import type { SearchResultItem } from "./keenable";
+
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-6";
+
+// ─── Anchor Validation ────────────────────────────────────────────────────────
+
+export function validateAnchorInput(input: ScanInput): { valid: boolean; error?: string } {
+  if (!input.name?.trim()) {
+    return { valid: false, error: "Name is required." };
+  }
+  const hasAnchor =
+    !!input.anchorUrl?.trim() ||
+    !!input.handle?.trim() ||
+    !!input.companyOrOrg?.trim() ||
+    !!input.bioText?.trim() ||
+    !!input.pdfText?.trim();
+
+  if (!hasAnchor) {
+    return {
+      valid: false,
+      error:
+        "At least one anchor is required (anchorUrl, handle, companyOrOrg, bioText, or pdfText). " +
+        "Bare name searches are not permitted.",
+    };
+  }
+  return { valid: true };
+}
+
+// ─── Claim Extraction Types ───────────────────────────────────────────────────
+
+export interface ExtractedClaim {
+  id: string;
+  text: string;
+  category: ClaimCategory;
+  claimedDate?: string;
+}
+
+interface SearchQueryPlan {
+  query: string;
+  rationale?: string;
+}
+
+interface TimeMachineCheckPlan {
+  claimId: string;
+  target: string;
+  query: string;
+  claimedDate: string;
+  asOfIso: string;
+}
+
+export interface ExtractedClaimPlan {
+  claims: ExtractedClaim[];
+  searchQueries: SearchQueryPlan[];
+  timeMachineChecks: TimeMachineCheckPlan[];
+}
+
+// ─── Dossier Evaluation Types ─────────────────────────────────────────────────
+
+export interface FetchedPageRecord {
+  url: string;
+  title: string;
+  content: string;
+  loginGated: boolean;
+  statusCode?: number;
+  paidPrFlags: string[];
+}
+
+export interface TimeMachineRecord {
+  claimId: string;
+  target: string;
+  claimedDate: string;
+  asOfIso: string;
+  ok: boolean;
+  enabled?: boolean;
+  reason?: string;
+  results: SearchResultItem[];
+}
+
+export interface DossierOutput {
+  claims: AtomicClaim[];
+  skippedSources: SkippedSource[];
+  identityWarnings: IdentityWarning[];
+  paidAuthorityDetected: boolean;
+  summary: ScanSummary;
+}
+
+// ─── JSON Parser Helper ───────────────────────────────────────────────────────
+
+function parseJsonFromClaude(raw: string): unknown {
+  // Strip markdown code fences
+  let cleaned = raw.replace(/^```(?:json)?\s*/m, "").replace(/\s*```\s*$/m, "").trim();
+
+  // Extract first {...} block
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start !== -1 && end !== -1 && end > start) {
+    cleaned = cleaned.slice(start, end + 1);
+  }
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+}
+
+async function parseJsonFromClaudeWithRepair(raw: string, repairContext: string): Promise<unknown> {
+  const first = parseJsonFromClaude(raw);
+  if (first !== null) return first;
+
+  // Retry with repair prompt
+  const repairMsg = await client.messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: 4096,
+    messages: [
+      {
+        role: "user",
+        content:
+          `The following JSON is malformed. Please return ONLY valid JSON with no explanation, no markdown fences, no extra text.\n\nContext: ${repairContext}\n\nMalformed JSON:\n${raw}`,
+      },
+    ],
+  });
+
+  const repairText = repairMsg.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b as { type: "text"; text: string }).text)
+    .join("");
+
+  return parseJsonFromClaude(repairText);
+}
+
+// ─── Claim Extraction ─────────────────────────────────────────────────────────
+
+export async function extractClaimsAndPlan(input: ScanInput): Promise<ExtractedClaimPlan> {
+  const inputSummary = [
+    `Name: ${input.name}`,
+    input.anchorUrl ? `Anchor URL: ${input.anchorUrl}` : null,
+    input.handle ? `Handle: ${input.handle}` : null,
+    input.companyOrOrg ? `Company/Org: ${input.companyOrOrg}` : null,
+    input.bioText ? `Bio/Claims:\n${input.bioText}` : null,
+    input.pdfText ? `PDF Text (excerpt):\n${input.pdfText.slice(0, 3000)}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const systemPrompt = `You are a professional credential verification analyst. Extract atomic, verifiable claims from the provided profile information and design a targeted search plan.
+
+Return ONLY valid JSON — no markdown, no explanation — matching exactly this schema:
+{
+  "claims": [
+    {
+      "id": "claim_1",
+      "text": "<atomic claim text>",
+      "category": "<WORK|STARTUP|EDUCATION|OPEN_SOURCE|PRESS|AWARD|OTHER>",
+      "claimedDate": "<ISO date string or omit>"
+    }
+  ],
+  "searchQueries": [
+    { "query": "<compound search query>", "rationale": "<brief rationale>" }
+  ],
+  "timeMachineChecks": [
+    {
+      "claimId": "claim_1",
+      "target": "<domain or LinkedIn URL to check>",
+      "query": "<search query>",
+      "claimedDate": "<ISO date>",
+      "asOfIso": "<RFC 3339 with Z timezone>"
+    }
+  ]
+}
+
+Rules:
+- Extract 3–8 atomic claims. Each claim must be a single verifiable assertion.
+- Design up to 8 search queries. Use compound queries: "Full Name" "Company", "Full Name" "Project", site:linkedin.com/in/, site:linkedin.com/pulse/, github.com/<handle>, npm, PyPI, arXiv, Crunchbase as relevant.
+- Design up to 4 timeMachineChecks only for claims with specific dates, startup launches, or domain/role launches.
+- timeMachineChecks.asOfIso must be RFC 3339 with Z timezone (e.g., "2021-03-01T00:00:00Z").`;
+
+  const response = await client.messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: 4096,
+    system: systemPrompt,
+    messages: [{ role: "user", content: inputSummary }],
+  });
+
+  const rawText = response.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b as { type: "text"; text: string }).text)
+    .join("");
+
+  const parsed = await parseJsonFromClaudeWithRepair(rawText, "claim extraction plan");
+
+  if (!parsed || typeof parsed !== "object") {
+    return { claims: [], searchQueries: [], timeMachineChecks: [] };
+  }
+
+  const p = parsed as Record<string, unknown>;
+  return {
+    claims: Array.isArray(p.claims) ? (p.claims as ExtractedClaim[]) : [],
+    searchQueries: Array.isArray(p.searchQueries) ? (p.searchQueries as SearchQueryPlan[]) : [],
+    timeMachineChecks: Array.isArray(p.timeMachineChecks)
+      ? (p.timeMachineChecks as TimeMachineCheckPlan[])
+      : [],
+  };
+}
+
+// ─── Dossier Evaluation ───────────────────────────────────────────────────────
+
+export async function evaluateEvidenceAndBuildDossier(params: {
+  input: ScanInput;
+  claims: ExtractedClaim[];
+  searchResults: Array<{ query: string; results: SearchResultItem[] }>;
+  fetchedPages: FetchedPageRecord[];
+  timeMachineResults: TimeMachineRecord[];
+}): Promise<DossierOutput> {
+  const { input, claims, searchResults, fetchedPages, timeMachineResults } = params;
+
+  const evidencePacket = JSON.stringify(
+    {
+      subject: {
+        name: input.name,
+        anchorUrl: input.anchorUrl,
+        handle: input.handle,
+        companyOrOrg: input.companyOrOrg,
+      },
+      claims,
+      searchResults: searchResults.map((s) => ({
+        query: s.query,
+        results: s.results.slice(0, 5).map((r) => ({
+          url: r.url,
+          title: r.title,
+          snippet: r.snippet.slice(0, 300),
+          publishedAt: r.publishedAt,
+        })),
+      })),
+      fetchedPages: fetchedPages.map((p) => ({
+        url: p.url,
+        title: p.title,
+        loginGated: p.loginGated,
+        statusCode: p.statusCode,
+        paidPrFlags: p.paidPrFlags,
+        contentExcerpt: p.loginGated ? "" : p.content.slice(0, 1500),
+      })),
+      timeMachineResults: timeMachineResults.map((t) => ({
+        claimId: t.claimId,
+        target: t.target,
+        claimedDate: t.claimedDate,
+        asOfIso: t.asOfIso,
+        ok: t.ok,
+        enabled: t.enabled,
+        reason: t.reason,
+        resultCount: t.results.length,
+        topResults: t.results.slice(0, 3).map((r) => ({ url: r.url, title: r.title, snippet: r.snippet.slice(0, 200) })),
+      })),
+    },
+    null,
+    2
+  );
+
+  const systemPrompt = `You are a strict credential verification analyst. Evaluate all provided evidence and return ONLY valid JSON — no markdown, no explanation.
+
+MANDATORY RULES:
+1. TWO-SIGNAL DISAMBIGUATION: Never assign a fetched page to the subject on a bare name match alone. Require ≥2 independent matching signals (employer + dates, location + role, shared handle + project). Single-signal matches → skippedSources with reason "AMBIGUOUS_NAMESAKE".
+2. LOGIN-GATED NEUTRALITY: Any page with loginGated=true → skippedSources with reason "LOGIN_GATED". Zero penalty, never infer negative from gated content.
+3. STRICT 3-BUCKET VERDICTS:
+   - VERIFIED: Hard independent public receipts confirm the claim.
+   - PRIVATE_UNVERIFIABLE: Closed-source/corporate work, offline degrees, gated pages. ZERO PENALTY. Never treat absence of public GitHub as LARPing.
+   - CONTRADICTED: Active mismatches — forked repo claimed as original, dead product URL, Time Machine timeline impossibility, paid PR passed as earned editorial, CS50/HarvardX listed as a full university degree. NEVER claim definitive proof someone didn't graduate without hard evidence.
+4. SOURCE TIERS: TIER_1_INDEPENDENT (independent journalism, gov, academic), TIER_2_SELF_OR_PAID (personal sites, press release wires, self-published), TIER_3_CONTRADICTED (directly contradicts claim). Use paidPrFlags to classify.
+5. PAID AUTHORITY: Set paidAuthorityFlag=true on any claim whose evidence relies solely on Tier 2. Set top-level paidAuthorityDetected=true if any claim has paidAuthorityFlag=true. Set paidAuthorityDetected=true in evidence items when paid PR detected.
+6. INTERVIEW QUESTIONS: Generate exactly 3 sharp, claim-specific questions for EVERY claim classified as PRIVATE_UNVERIFIABLE or CONTRADICTED. Each question must have targetType (TECHNICAL_PROBE, REFERENCE_CHECK, or CONTRADICTION_PROBE), question, and whatToListenFor.
+7. IDENTITY WARNINGS: Emit identityWarnings for TWO_ACTIVE_LIVES, ONE_WAY_LINK, ACCOUNT_AGE_MISMATCH, DEGREE_INFLATION, PAID_AUTHORITY_ONLY when evidence triggers them. Severity: HIGH or MEDIUM.
+8. SUMMARY: Compute counts accurately from the resulting arrays.
+
+Return JSON matching exactly:
+{
+  "claims": [
+    {
+      "id": "claim_1",
+      "text": "...",
+      "category": "WORK|STARTUP|EDUCATION|OPEN_SOURCE|PRESS|AWARD|OTHER",
+      "claimedDate": "...",
+      "bucket": "VERIFIED|PRIVATE_UNVERIFIABLE|CONTRADICTED",
+      "summary": "...",
+      "paidAuthorityFlag": false,
+      "evidence": [
+        {
+          "url": "...",
+          "title": "...",
+          "snippet": "...",
+          "tier": "TIER_1_INDEPENDENT|TIER_2_SELF_OR_PAID|TIER_3_CONTRADICTED",
+          "tierReason": "...",
+          "signalsMatched": ["..."],
+          "paidPrFlags": ["..."],
+          "capturedAt": "...",
+          "paidAuthorityDetected": false
+        }
+      ],
+      "timeMachineDiff": null,
+      "interviewQuestions": []
+    }
+  ],
+  "skippedSources": [
+    { "url": "...", "title": "...", "reason": "LOGIN_GATED|AMBIGUOUS_NAMESAKE", "detail": "..." }
+  ],
+  "identityWarnings": [
+    { "type": "...", "severity": "HIGH|MEDIUM", "title": "...", "detail": "..." }
+  ],
+  "paidAuthorityDetected": false,
+  "summary": {
+    "headline": "...",
+    "overallNote": "...",
+    "totalClaims": 0,
+    "verifiedCount": 0,
+    "privateUnverifiableCount": 0,
+    "contradictedCount": 0,
+    "paidAuthorityCount": 0,
+    "timelineMismatchCount": 0,
+    "loginGatedSkippedCount": 0,
+    "namesakeSkippedCount": 0
+  }
+}`;
+
+  const response = await client.messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: 8192,
+    system: systemPrompt,
+    messages: [{ role: "user", content: evidencePacket }],
+  });
+
+  const rawText = response.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b as { type: "text"; text: string }).text)
+    .join("");
+
+  const parsed = await parseJsonFromClaudeWithRepair(rawText, "dossier evaluation");
+
+  if (!parsed || typeof parsed !== "object") {
+    const emptySummary: ScanSummary = {
+      headline: "Evaluation failed",
+      overallNote: "Could not parse Claude response.",
+      totalClaims: 0,
+      verifiedCount: 0,
+      privateUnverifiableCount: 0,
+      contradictedCount: 0,
+      paidAuthorityCount: 0,
+      timelineMismatchCount: 0,
+      loginGatedSkippedCount: 0,
+      namesakeSkippedCount: 0,
+    };
+    return {
+      claims: [],
+      skippedSources: [],
+      identityWarnings: [],
+      paidAuthorityDetected: false,
+      summary: emptySummary,
+    };
+  }
+
+  const p = parsed as Record<string, unknown>;
+
+  const outputClaims: AtomicClaim[] = Array.isArray(p.claims)
+    ? (p.claims as AtomicClaim[])
+    : [];
+  const skippedSources: SkippedSource[] = Array.isArray(p.skippedSources)
+    ? (p.skippedSources as SkippedSource[])
+    : [];
+  const identityWarnings: IdentityWarning[] = Array.isArray(p.identityWarnings)
+    ? (p.identityWarnings as IdentityWarning[])
+    : [];
+  const paidAuthorityDetected = typeof p.paidAuthorityDetected === "boolean"
+    ? p.paidAuthorityDetected
+    : outputClaims.some((c) => c.paidAuthorityFlag);
+
+  // Recompute summary from arrays for accuracy
+  const verifiedCount = outputClaims.filter((c) => c.bucket === "VERIFIED").length;
+  const privateUnverifiableCount = outputClaims.filter((c) => c.bucket === "PRIVATE_UNVERIFIABLE").length;
+  const contradictedCount = outputClaims.filter((c) => c.bucket === "CONTRADICTED").length;
+  const paidAuthorityCount = outputClaims.filter((c) => c.paidAuthorityFlag).length;
+  const timelineMismatchCount = outputClaims.filter(
+    (c) => c.timeMachineDiff?.mismatch === true
+  ).length;
+  const loginGatedSkippedCount = skippedSources.filter((s) => s.reason === "LOGIN_GATED").length;
+  const namesakeSkippedCount = skippedSources.filter((s) => s.reason === "AMBIGUOUS_NAMESAKE").length;
+
+  const rawSummary = typeof p.summary === "object" && p.summary !== null
+    ? (p.summary as Record<string, unknown>)
+    : {};
+
+  const summary: ScanSummary = {
+    headline: typeof rawSummary.headline === "string" ? rawSummary.headline : "",
+    overallNote: typeof rawSummary.overallNote === "string" ? rawSummary.overallNote : "",
+    totalClaims: outputClaims.length,
+    verifiedCount,
+    privateUnverifiableCount,
+    contradictedCount,
+    paidAuthorityCount,
+    timelineMismatchCount,
+    loginGatedSkippedCount,
+    namesakeSkippedCount,
+  };
+
+  return { claims: outputClaims, skippedSources, identityWarnings, paidAuthorityDetected, summary };
+}
+
+// Re-export types used by verifier
+export type { SearchResultItem, FetchedPageRecord as FetchedPage };
+export type { EvidenceItem, SkippedSource, IdentityWarning, InterviewQuestion, TimeMachineDiff, VerdictBucket };
