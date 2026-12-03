@@ -15,6 +15,10 @@ import type {
 import type { SearchResultItem } from "./keenable";
 import type { DomainRegistrationResult, ArxivAuthorResult, PackageCheck } from "./registry-detectors";
 import type { CertInEducationRisk } from "./linkedin-parser";
+import type { PrhCompanyResult, SecEdgarResult, WaybackResult } from "./corporate-registries";
+import type { TimelineAuditResult } from "./timeline-engine";
+import type { CommitForensicsResult } from "./commit-forensics";
+import type { BuilderPlatformsResult } from "./social-forensics";
 
 export interface ClaudeUsage {
   inputTokens: number;
@@ -256,6 +260,14 @@ export async function evaluateEvidenceAndBuildDossier(params: {
   detectorBundle?: DetectorBundle;
   registryChecks?: { domain?: DomainRegistrationResult; arxiv?: ArxivAuthorResult; packages?: PackageCheck[] };
   certInEducationRisk?: CertInEducationRisk;
+  forensicsAndCorporate?: {
+    prh?: PrhCompanyResult;
+    sec?: SecEdgarResult;
+    wayback?: WaybackResult;
+    timelineAudit?: TimelineAuditResult;
+    commitForensics?: CommitForensicsResult;
+    builderPlatforms?: BuilderPlatformsResult;
+  };
 }): Promise<DossierOutput> {
   const {
     input,
@@ -266,7 +278,84 @@ export async function evaluateEvidenceAndBuildDossier(params: {
     detectorBundle,
     registryChecks,
     certInEducationRisk,
+    forensicsAndCorporate,
   } = params;
+
+  const fc = forensicsAndCorporate;
+  const forensicsSummary = fc
+    ? {
+        prh: fc.prh
+          ? {
+              status: fc.prh.status,
+              matchQuality: fc.prh.matchQuality,
+              businessId: fc.prh.match?.businessId,
+              name: fc.prh.match?.name,
+              earliestRegistryDate: fc.prh.match?.earliestRegistryDate,
+              active: fc.prh.match?.active,
+              sourceUrl: fc.prh.match?.sourceUrl,
+              note: fc.prh.note,
+            }
+          : undefined,
+        sec: fc.sec
+          ? {
+              status: fc.sec.status,
+              filingCount: fc.sec.filings.length,
+              entityName: fc.sec.entities[0],
+              formCounts: fc.sec.formCounts,
+              earliestFilingDate: fc.sec.earliestFilingDate,
+              searchUrl: fc.sec.searchUrl,
+              note: fc.sec.note,
+            }
+          : undefined,
+        wayback: fc.wayback
+          ? {
+              status: fc.wayback.status,
+              target: fc.wayback.target,
+              firstCapture: fc.wayback.firstCapture?.date,
+              snapshotUrl: fc.wayback.firstCapture?.snapshotUrl,
+              laterThanClaim: fc.wayback.laterThanClaim,
+              note: fc.wayback.note,
+            }
+          : undefined,
+        timelineAudit: fc.timelineAudit
+          ? {
+              larpFlag: fc.timelineAudit.larpFlag,
+              summary: fc.timelineAudit.summary,
+              findings: fc.timelineAudit.findings.map((f) => ({
+                type: f.type,
+                severity: f.severity,
+                claimIds: f.claimIds,
+                title: f.title,
+                detail: f.detail,
+              })),
+            }
+          : undefined,
+        commitForensics: fc.commitForensics
+          ? {
+              status: fc.commitForensics.status,
+              signals: fc.commitForensics.signals,
+              monthsWithPublicActivity: fc.commitForensics.monthsWithPublicActivity,
+              externalPullRequests: fc.commitForensics.externalPullRequests,
+            }
+          : undefined,
+        builderPlatforms: fc.builderPlatforms
+          ? {
+              receiptCount: fc.builderPlatforms.receipts.length,
+              receipts: fc.builderPlatforms.receipts.slice(0, 5).map((r) => ({
+                platform: r.platform,
+                title: r.title,
+                url: r.url,
+                attribution: r.attribution,
+              })),
+              platforms: fc.builderPlatforms.platforms.map((p) => ({
+                platform: p.platform,
+                status: p.status,
+                count: p.count,
+              })),
+            }
+          : undefined,
+      }
+    : undefined;
 
   const hasRegistryChecks =
     !!registryChecks &&
@@ -344,6 +433,7 @@ export async function evaluateEvidenceAndBuildDossier(params: {
           }
         : {}),
       ...(certInEducationRisk ? { certInEducationRisk } : {}),
+      ...(forensicsSummary ? { forensicsAndCorporate: forensicsSummary } : {}),
       claims,
       searchResults: searchResults.map((s) => ({
         query: s.query,
@@ -408,6 +498,12 @@ MANDATORY RULES:
    - If registryChecks.domain.backdatedMismatch is true: mark the startup/domain founding claim CONTRADICTED and populate its timeMachineDiff with claimedDate (the claimed start year), checkedAsOf (registryChecks.domain.registeredAt), foundInIndex: false, mismatch: true, a summary citing the RDAP registration date (registeredAt), and sourceUrl set to registryChecks.domain.source.
    - Any registry entry with status === "UNAVAILABLE" is strictly NEUTRAL — zero penalty, never infer anything negative from it.
    - If certInEducationRisk.flagged is true: mark the affected education claim(s) CONTRADICTED (credential inflation: an online course/certificate listed under Education), cite certInEducationRisk.items[].reason in the summary, and include a DEGREE_INFLATION identityWarning.
+12. CORPORATE REGISTRIES & DETERMINISTIC FORENSICS: If forensicsAndCorporate is present in the evidence packet:
+   - Treat forensicsAndCorporate.prh with status === "FOUND" (Finnish PRH/YTJ trade register), forensicsAndCorporate.sec with status === "FOUND" (SEC EDGAR filings), and forensicsAndCorporate.wayback.firstCapture (Internet Archive first capture) as TIER_1_INDEPENDENT receipts. Cite their sourceUrl/searchUrl/snapshotUrl in evidence.
+   - If forensicsAndCorporate.timelineAudit.findings contains any finding with severity === "HIGH" (anachronistic tech such as claiming GPT-4 before its release, overlapping full-time C-suite roles, or work predating the company's official registration), mark each affected claim (by claimIds) CONTRADICTED and cite the exact deterministic finding title and detail in the claim summary.
+   - Timeline findings with severity === "MEDIUM" are NEUTRAL: do not change the verdict; use them only to generate a CONTRADICTION_PROBE interview question.
+   - Treat forensicsAndCorporate.commitForensics and forensicsAndCorporate.builderPlatforms results with status "unavailable", zero receipts, or empty signals as strictly NEUTRAL — never penalize missing public GitHub activity or social/builder receipts. Positive signals (external_pr, multi_month_cadence, handle_match receipts) may support OPEN_SOURCE claims; "review"/"context" signals are interview probes only, never proof of copying.
+   - Registry status "NOT_FOUND" or "UNAVAILABLE" is strictly NEUTRAL (PRH only lists Finnish entities, EDGAR only US filers, Wayback does not crawl every site).
 
 Return JSON matching exactly:
 {

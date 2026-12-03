@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ScanReport, ClaimCategory } from "@/types/dossier";
 import { exportDossierToMarkdown } from "@/lib/export-dossier";
 import { isFallbackReport } from "@/lib/demo-fallback";
+import {
+  generateRightToRespondEmail,
+  generateReferenceCheckKit,
+} from "@/lib/recruiter-workflows";
 import {
   VerdictBadge,
   SourceTierBadge,
@@ -50,6 +54,234 @@ function MetricCell({
         <span className="text-[10px] text-zinc-600 text-center">{sublabel}</span>
       )}
     </div>
+  );
+}
+
+/** Minimal client-side view of the server-generated certificate (compliance-audit is server-only). */
+interface ComplianceCertificateView {
+  certificateHash: string;
+  evidenceBundle: { hash: string; entryCount: number };
+  humanOversight: { legalReference: string };
+  neutralHandling: { privateUnverifiableClaims: number; penaltyApplied: number };
+}
+
+interface CompliancePayload {
+  certificate: ComplianceCertificateView;
+  redactedMarkdown: string;
+}
+
+type CopyKey = "json" | "redacted" | "rtr" | "refkit";
+
+function ToolkitRow({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="py-4 first:pt-0 last:pb-0 space-y-2">
+      <p className="text-sm font-medium text-zinc-200">{title}</p>
+      <p className="text-xs text-zinc-500 leading-relaxed">{description}</p>
+      {children}
+    </div>
+  );
+}
+
+function ComplianceToolkit({ report }: { report: ScanReport }) {
+  const [data, setData] = useState<CompliancePayload | null>(null);
+  const [loadState, setLoadState] = useState<"idle" | "loading" | "error">("idle");
+  const [copiedKey, setCopiedKey] = useState<CopyKey | null>(null);
+  const requested = useRef(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const rightToRespond = generateRightToRespondEmail(report);
+  const refKit = generateReferenceCheckKit(report);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  async function load() {
+    if (requested.current) return;
+    requested.current = true;
+    setLoadState("loading");
+    try {
+      let sealedReport: string | null = null;
+      try {
+        sealedReport = sessionStorage.getItem(`verifyr_sealed_${report.id}`);
+      } catch {
+        // sessionStorage unavailable — server store only
+      }
+      const res = await fetch(`/api/report/${report.id}/compliance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sealedReport ? { sealedReport } : {}),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setData((await res.json()) as CompliancePayload);
+      setLoadState("idle");
+    } catch {
+      requested.current = false; // allow retry on next open
+      setLoadState("error");
+    }
+  }
+
+  function copy(key: CopyKey, text: string) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopiedKey(key);
+        if (copyTimer.current) clearTimeout(copyTimer.current);
+        copyTimer.current = setTimeout(() => setCopiedKey(null), 2000);
+      })
+      .catch(() => {
+        // Clipboard unavailable — fail silently.
+      });
+  }
+
+  const cert = data?.certificate;
+
+  return (
+    <details
+      className="group rounded-lg border border-zinc-800 bg-[#111113] no-print"
+      onToggle={(e) => {
+        if ((e.currentTarget as HTMLDetailsElement).open) void load();
+      }}
+    >
+      <summary className="flex cursor-pointer select-none items-center justify-between px-5 py-3 text-sm font-medium text-zinc-300 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 rounded-lg [&::-webkit-details-marker]:hidden">
+        B2B &amp; Compliance Toolkit
+        <span className="text-xs text-zinc-600 transition-transform group-open:rotate-90">
+          ›
+        </span>
+      </summary>
+
+      <div className="border-t border-zinc-800 px-5 py-4 divide-y divide-zinc-800/70">
+        <ToolkitRow
+          title="EU AI Act / GDPR Audit Certificate"
+          description="Tamper-evident SHA-256 hash of the evidence bundle with human-oversight attestation."
+        >
+          {loadState === "loading" && (
+            <p className="text-xs text-zinc-500">Generating certificate…</p>
+          )}
+          {loadState === "error" && (
+            <p className="text-xs text-zinc-500">
+              Certificate unavailable. Close and reopen this panel to retry.
+            </p>
+          )}
+          {cert && (
+            <div className="space-y-2">
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                <div>
+                  <dt className="text-zinc-600">Evidence bundle</dt>
+                  <dd className="font-mono text-zinc-300">
+                    {cert.evidenceBundle.hash.slice(0, 16)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-zinc-600">Certificate</dt>
+                  <dd className="font-mono text-zinc-300">
+                    {cert.certificateHash.slice(0, 16)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-zinc-600">Private / unverifiable claims</dt>
+                  <dd className="text-zinc-300 tabular-nums">
+                    {cert.neutralHandling.privateUnverifiableClaims}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-zinc-600">Penalty applied</dt>
+                  <dd className="text-zinc-300 tabular-nums">
+                    {cert.neutralHandling.penaltyApplied}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-xs text-zinc-500">
+                {cert.humanOversight.legalReference}
+              </p>
+              <button
+                type="button"
+                onClick={() => copy("json", JSON.stringify(cert, null, 2))}
+                className={toolbarButton}
+              >
+                <span aria-live="polite">
+                  {copiedKey === "json" ? "Copied" : "Copy Compliance JSON"}
+                </span>
+              </button>
+            </div>
+          )}
+        </ToolkitRow>
+
+        <ToolkitRow
+          title="PII-Redacted Share Export"
+          description="Markdown dossier with emails, phone numbers and street addresses masked."
+        >
+          <button
+            type="button"
+            disabled={!data}
+            onClick={() => data && copy("redacted", data.redactedMarkdown)}
+            className={`${toolbarButton} disabled:opacity-50`}
+          >
+            <span aria-live="polite">
+              {copiedKey === "redacted" ? "Copied" : "Copy Redacted Markdown"}
+            </span>
+          </button>
+        </ToolkitRow>
+
+        <ToolkitRow
+          title="Recruiter Workflows"
+          description="Neutral, defamation-safe drafts. A human reviews before anything is sent."
+        >
+          {rightToRespond.shouldSend ||
+          (refKit.items.length > 0 && refKit.outreachEmail) ? (
+            <div className="flex flex-wrap gap-2">
+              {rightToRespond.shouldSend && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    copy(
+                      "rtr",
+                      `Subject: ${rightToRespond.subject}\n\n${rightToRespond.body}`
+                    )
+                  }
+                  className={toolbarButton}
+                >
+                  <span aria-live="polite">
+                    {copiedKey === "rtr" ? "Copied" : "Copy Right-to-Respond Email"}
+                  </span>
+                </button>
+              )}
+              {refKit.items.length > 0 && refKit.outreachEmail && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    refKit.outreachEmail &&
+                    copy(
+                      "refkit",
+                      `Subject: ${refKit.outreachEmail.subject}\n\n${refKit.outreachEmail.body}`
+                    )
+                  }
+                  className={toolbarButton}
+                >
+                  <span aria-live="polite">
+                    {copiedKey === "refkit" ? "Copied" : "Copy Reference Check Kit"}
+                  </span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-zinc-600">
+              Nothing to clarify and no private claims need reference checks.
+            </p>
+          )}
+        </ToolkitRow>
+      </div>
+    </details>
   );
 }
 
@@ -490,6 +722,8 @@ export default function FullDossier({ report }: { report: ScanReport }) {
           </div>
         </div>
       )}
+
+      <ComplianceToolkit report={report} />
     </div>
   );
 }

@@ -31,6 +31,18 @@ import {
   type ArxivAuthorResult,
   type PackageCheck,
 } from "./registry-detectors";
+import {
+  checkFinnishPrhCompany,
+  checkSecEdgarEntity,
+  checkWaybackFirstCapture,
+  toAnchorDates,
+  type PrhCompanyResult,
+  type SecEdgarResult,
+  type WaybackResult,
+} from "./corporate-registries";
+import { auditTimelineConsistency, type TimelineAuditResult } from "./timeline-engine";
+import { inspectCommitForensics, type CommitForensicsResult } from "./commit-forensics";
+import { inspectBuilderPlatforms, type BuilderPlatformsResult } from "./social-forensics";
 import { computeScanTelemetry } from "./telemetry";
 import { getFallbackReport } from "./demo-fallback";
 import { DEMO_PRESETS } from "@/config/presets";
@@ -203,6 +215,24 @@ export async function runVerificationPipeline(
       packageCandidates.length > 0
         ? checkPackageRegistries(packageCandidates, input.handle || input.name)
         : Promise.resolve(undefined),
+    ]);
+
+    // ── Corporate registries + public forensics — background, never fatal ────
+    const companyQuery = input.companyOrOrg?.trim();
+    const forensicsPromise = Promise.allSettled([
+      companyQuery
+        ? checkFinnishPrhCompany(companyQuery, { timeoutMs: 8000 })
+        : Promise.resolve(undefined),
+      companyQuery
+        ? checkSecEdgarEntity(companyQuery, { timeoutMs: 8000 })
+        : Promise.resolve(undefined),
+      registryDomain
+        ? checkWaybackFirstCapture(registryDomain, { timeoutMs: 8000, claimedStartYear })
+        : Promise.resolve(undefined),
+      github.found && github.username
+        ? inspectCommitForensics(github.username)
+        : Promise.resolve(undefined),
+      inspectBuilderPlatforms(input.name, github.username ?? input.handle),
     ]);
 
     // ── Step 3: SEARCH ────────────────────────────────────────────────────────
@@ -470,6 +500,71 @@ export async function runVerificationPipeline(
       packages: packagesResult,
     };
 
+    // ── Corporate registries + forensics: collect results ────────────────────
+    const [prhSettled, secSettled, waybackSettled, commitSettled, socialSettled] = await forensicsPromise;
+    const prhResult: PrhCompanyResult | undefined =
+      prhSettled.status === "fulfilled" ? prhSettled.value : undefined;
+    const secResult: SecEdgarResult | undefined =
+      secSettled.status === "fulfilled" ? secSettled.value : undefined;
+    const waybackResult: WaybackResult | undefined =
+      waybackSettled.status === "fulfilled" ? waybackSettled.value : undefined;
+    const commitResult: CommitForensicsResult | undefined =
+      commitSettled.status === "fulfilled" ? commitSettled.value : undefined;
+    const socialResult: BuilderPlatformsResult | undefined =
+      socialSettled.status === "fulfilled" ? socialSettled.value : undefined;
+
+    if (prhResult?.status === "FOUND" && prhResult.match) {
+      emitAndLog(
+        "SEARCH",
+        `PRH: ${prhResult.match.name} (${prhResult.match.businessId}) registered ${prhResult.match.earliestRegistryDate ?? "?"}`,
+        prhResult.note
+      );
+    }
+    if (secResult?.status === "FOUND") {
+      emitAndLog(
+        "SEARCH",
+        `SEC EDGAR: ${secResult.filings.length} filing(s)${secResult.entities[0] ? ` by ${secResult.entities[0]}` : ""}`,
+        secResult.note
+      );
+    }
+    if (waybackResult?.status === "FOUND" && waybackResult.firstCapture) {
+      emitAndLog(
+        "TIME_MACHINE",
+        `Wayback ${waybackResult.target}: first capture ${waybackResult.firstCapture.date.slice(0, 10)}`,
+        waybackResult.note
+      );
+    }
+    if (commitResult && commitResult.status !== "unavailable") {
+      emitAndLog(
+        "SEARCH",
+        `Commit forensics @${commitResult.username}: ${commitResult.commitsChecked} commits, ${commitResult.monthsWithPublicActivity} active months, ${commitResult.externalPullRequests} external PRs`,
+        commitResult.signals.map((s) => `${s.code} (${s.assessment})`).join(", ") || undefined
+      );
+    }
+    if (socialResult && socialResult.receipts.length > 0) {
+      emitAndLog(
+        "SEARCH",
+        `Builder platforms: ${socialResult.receipts.length} public receipt(s)`,
+        socialResult.platforms.map((p) => `${p.platform}: ${p.status} (${p.count})`).join(", ")
+      );
+    }
+
+    // ── Deterministic timeline audit ─────────────────────────────────────────
+    const anchors = toAnchorDates({
+      prh: prhResult ? [prhResult] : [],
+      wayback: waybackResult ? [waybackResult] : [],
+    });
+    if (domainResult?.status === "FOUND" && domainResult.registeredAt) {
+      anchors[`rdap:${domainResult.domain}`] = domainResult.registeredAt.slice(0, 10);
+    }
+    const timelineAudit: TimelineAuditResult = auditTimelineConsistency(
+      plan.claims.map((c) => ({ id: c.id, text: c.text, claimedDate: c.claimedDate })),
+      anchors
+    );
+    if (timelineAudit.findings.length > 0) {
+      emitAndLog("VERIFY", "Timeline consistency: " + timelineAudit.summary);
+    }
+
     // ── Step 6: VERIFY ────────────────────────────────────────────────────────
     emitAndLog("VERIFY", "Evaluating evidence and building dossier…");
 
@@ -482,6 +577,14 @@ export async function runVerificationPipeline(
       detectorBundle: { github, degree, linkGraph },
       registryChecks,
       certInEducationRisk: input.certInEducationRisk,
+      forensicsAndCorporate: {
+        prh: prhResult,
+        sec: secResult,
+        wayback: waybackResult,
+        timelineAudit,
+        commitForensics: commitResult,
+        builderPlatforms: socialResult,
+      },
     });
     claudeInputTokens += dossier.usage?.inputTokens ?? 0;
     claudeOutputTokens += dossier.usage?.outputTokens ?? 0;
@@ -510,6 +613,15 @@ export async function runVerificationPipeline(
         severity: "HIGH",
         title: `${domainResult.domain} registered after the claimed start year`,
         detail: `RDAP registration ${domainResult.registeredAt?.slice(0, 10) ?? "?"} vs claimed start ${domainResult.claimedStartYear ?? "?"}. Source: ${domainResult.source}`,
+      });
+    }
+    for (const f of timelineAudit.findings) {
+      if (f.severity !== "HIGH") continue;
+      registryWarnings.push({
+        type: "ACCOUNT_AGE_MISMATCH",
+        severity: "HIGH",
+        title: f.title,
+        detail: f.detail,
       });
     }
 
@@ -551,7 +663,15 @@ export async function runVerificationPipeline(
       claudeOutputTokens,
       durationMs: Date.now() - startedAt,
       sourcesChecked:
-        fetchedPages.length + (domainResult ? 1 : 0) + (arxivResult ? 1 : 0) + (packagesResult?.length ?? 0),
+        fetchedPages.length +
+        (domainResult ? 1 : 0) +
+        (arxivResult ? 1 : 0) +
+        (packagesResult?.length ?? 0) +
+        (prhResult ? 1 : 0) +
+        (secResult ? 1 : 0) +
+        (waybackResult ? 1 : 0) +
+        (commitResult ? 1 : 0) +
+        (socialResult?.platforms.filter((p) => p.status !== "skipped").length ?? 0),
     });
 
     const finalReport = updateReport(reportId, {
