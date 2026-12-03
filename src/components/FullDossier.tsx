@@ -695,8 +695,8 @@ export default function FullDossier({ report }: { report: ScanReport }) {
           {(summary.unrelatedResultsFiltered ?? 0) > 0 && (
             <p className="text-xs text-zinc-500">
               {summary.unrelatedResultsFiltered} unrelated search result
-              {summary.unrelatedResultsFiltered === 1 ? "" : "s"} (no part of the
-              candidate&apos;s name) filtered out and not used.
+              {summary.unrelatedResultsFiltered === 1 ? "" : "s"} without the
+              candidate&apos;s full name filtered out and not used.
             </p>
           )}
           <div className="space-y-2">

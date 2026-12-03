@@ -46,7 +46,8 @@ import { inspectCommitForensics, type CommitForensicsResult } from "./commit-for
 import { inspectBuilderPlatforms, type BuilderPlatformsResult } from "./social-forensics";
 import { computeScanTelemetry } from "./telemetry";
 import { getFallbackReport } from "./demo-fallback";
-import { applyThirdPartyPrivacy } from "./third-party-privacy";
+import { applyThirdPartyPrivacy, containsNamePhrase, isPersonProfileUrl, urlWords } from "./third-party-privacy";
+import { isUnlawfulInterviewQuestion } from "./claim-scope";
 import { DEMO_PRESETS } from "@/config/presets";
 
 const SHARED_HOSTS = new Set([
@@ -270,6 +271,21 @@ export async function runVerificationPipeline(
         if (scoredUrlSeen.has(item.url)) continue;
         scoredUrlSeen.add(item.url);
         snippetByUrl.set(item.url, item.snippet ?? "");
+        // A LinkedIn profile that does not carry the candidate's name belongs to someone
+        // else (e.g. another Benihana chef): never linked, never fetched.
+        if (
+          isPersonProfileUrl(item.url) &&
+          item.url !== input.anchorUrl?.trim() &&
+          !containsNamePhrase(input.name, [item.title, urlWords(item.url)])
+        ) {
+          deterministicSkipped.push({
+            url: item.url,
+            title: item.title,
+            reason: "AMBIGUOUS_NAMESAKE",
+            detail: "LinkedIn profile of a different person; never attributed to the candidate.",
+          });
+          continue;
+        }
         const sig = scoreEvidenceSignals(input, { url: item.url, title: item.title, snippet: item.snippet });
         if (sig.status === "LINKED") {
           linkedUrls.push(item.url);
@@ -731,7 +747,10 @@ export async function runVerificationPipeline(
 
     const finalReport = updateReport(reportId, {
       status: "COMPLETED",
-      claims: privacy.claims,
+      claims: privacy.claims.map((c) => ({
+        ...c,
+        interviewQuestions: c.interviewQuestions.filter((q) => !isUnlawfulInterviewQuestion(q)),
+      })),
       skippedSources: mergedSkippedSources,
       identityWarnings: mergedIdentityWarnings,
       paidAuthorityDetected,

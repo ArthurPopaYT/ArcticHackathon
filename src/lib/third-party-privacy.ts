@@ -3,8 +3,8 @@
 // A dossier is about ONE candidate. Search results also surface other people:
 // namesakes, colleagues whose LinkedIn confirms a tech stack, unrelated pages.
 // None of them consented to appear in someone else's report, so:
-//   1. Search results that share no part of the candidate's name are dropped
-//      from the skip list (they are search noise, not namesakes) and counted.
+//   1. Search results that do not carry the candidate's full name are dropped
+//      from the skip list (search noise or a different name) and counted.
 //   2. Remaining namesake skips keep their URL (audit hash) but show only the
 //      site name; the other person's name and Claude's description of them are
 //      replaced with neutral text.
@@ -38,7 +38,7 @@ export function subjectNameTokens(name: string): string[] {
   return strong.length > 0 ? strong : all;
 }
 
-function urlWords(url: string): string {
+export function urlWords(url: string): string {
   let u = url;
   try {
     u = decodeURIComponent(url);
@@ -54,6 +54,23 @@ export function sharesAnyNameToken(name: string, texts: string[]): boolean {
   if (tokens.length === 0) return false;
   const text = fold(texts.join(" "));
   return tokens.some((t) => hasFoldedWord(text, t));
+}
+
+/**
+ * True when the candidate's name appears as a phrase: first and last name next to
+ * each other (either order, one middle initial allowed), e.g. "Veera Kuvitelma",
+ * "kuvitelma-veera", "John A. Pork". "Chef John's Best Pork Tenderloin" is not.
+ */
+export function containsNamePhrase(name: string, texts: string[]): boolean {
+  const tokens = subjectNameTokens(name);
+  if (tokens.length === 0) return false;
+  const text = fold(texts.join(" "));
+  if (tokens.length === 1) return hasFoldedWord(text, tokens[0]);
+  const first = escapeRegExp(tokens[0]);
+  const last = escapeRegExp(tokens[tokens.length - 1]);
+  const gap = "[^a-z0-9]+(?:[a-z]{1,2}[^a-z0-9]+)?";
+  const re = new RegExp(`(^|[^a-z0-9])(?:${first}${gap}${last}|${last}${gap}${first})([^a-z0-9]|$)`);
+  return re.test(text);
 }
 
 /** True when every part of the candidate's name appears in the given texts. */
@@ -157,7 +174,7 @@ export function applyThirdPartyPrivacy(
       continue;
     }
     if (isPersonProfileUrl(s.url)) collect(splitProfileTitle(s.title).person);
-    const carriesName = sharesAnyNameToken(name, [s.title, urlWords(s.url), snippetByUrl.get(s.url) ?? ""]);
+    const carriesName = containsNamePhrase(name, [s.title, urlWords(s.url), snippetByUrl.get(s.url) ?? ""]);
     if (!carriesName) {
       unrelated++;
       continue;

@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { isOutOfScopeClaim } from "./claim-scope";
 import type { DetectorBundle } from "./detectors";
 import type {
   ScanInput,
@@ -262,6 +263,7 @@ Return ONLY valid JSON — no markdown, no explanation — matching exactly this
 
 Rules:
 - Extract 3–8 atomic claims. Each claim must be a single verifiable assertion.
+- PROFESSIONAL CLAIMS ONLY: never extract claims about health or medical history (illness, being a "survivor" of a disease, disability), religion, ethnicity, nationality or immigration status, sexual orientation, family or marital status, political views, or where the person lives. Never extract a claim that a profile, account or URL merely exists. These are not verified, searched or probed.
 - Design up to 8 search queries. Use compound queries: "Full Name" "Company", "Full Name" "Project", site:linkedin.com/in/, site:linkedin.com/pulse/, github.com/<handle>, npm, PyPI, arXiv, Crunchbase as relevant.
 - Design up to 4 timeMachineChecks only for claims with specific dates, startup launches, or domain/role launches.
 - timeMachineChecks.asOfIso must be RFC 3339 with Z timezone (e.g., "2021-03-01T00:00:00Z").
@@ -287,9 +289,16 @@ Rules:
   const p = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
   let claims: ExtractedClaim[] = Array.isArray(p.claims) ? (p.claims as ExtractedClaim[]) : [];
   let searchQueries: SearchQueryPlan[] = Array.isArray(p.searchQueries) ? (p.searchQueries as SearchQueryPlan[]) : [];
-  const timeMachineChecks: TimeMachineCheckPlan[] = Array.isArray(p.timeMachineChecks)
+  let timeMachineChecks: TimeMachineCheckPlan[] = Array.isArray(p.timeMachineChecks)
     ? (p.timeMachineChecks as TimeMachineCheckPlan[])
     : [];
+
+  // Enforce scope: no special-category data, residence or "profile exists" claims.
+  const outOfScope = new Set(claims.filter((c) => isOutOfScopeClaim(c)).map((c) => c.id));
+  if (outOfScope.size > 0) {
+    claims = claims.filter((c) => !outOfScope.has(c.id));
+    timeMachineChecks = timeMachineChecks.filter((t) => !outOfScope.has(t.claimId));
+  }
 
   const hasAnchors = !!(input.bioText?.trim() || input.pdfText?.trim() || input.companyOrOrg?.trim() || input.anchorUrl?.trim());
   if (claims.length === 0 && hasAnchors) {
@@ -962,6 +971,7 @@ MANDATORY RULES:
    - Registry status "NOT_FOUND" or "UNAVAILABLE" is strictly NEUTRAL (PRH only lists Finnish entities, EDGAR only US filers, Wayback does not crawl every site).
 13. CONCISENESS: Keep output compact so JSON never truncates — max 3 evidence items per claim, snippet <= 160 chars, summary 1-2 sentences, 0 interviewQuestions for VERIFIED claims, 3 concise interviewQuestions for PRIVATE_UNVERIFIABLE or CONTRADICTED claims, max 6 skippedSources.
 14. THIRD-PARTY PRIVACY (GDPR data minimisation): The dossier is about the subject only. Never write the name of any other private individual (namesakes, colleagues, other employees) in evidence titles, snippets, tierReason, claim summaries, interview questions, summary text, or skippedSources title/detail. When another person's profile is used only as context (e.g. a colleague's LinkedIn confirming the employer's tech stack), title it generically, e.g. \"LinkedIn profile of a Nokia engineer\". List in skippedSources only pages that plausibly concern someone sharing the subject's name; omit unrelated search results entirely. Companies, public institutions and the subject may be named.
+15. LAWFUL INTERVIEW QUESTIONS: Questions must probe professional work only: projects, technical depth, public artifacts, professional references. Never ask about health or medical history, disability, religion, ethnicity, nationality, citizenship or immigration status, family or marital status, maiden or former names, or home address; never request ID documents, utility bills, payslips or salary details; never ask the candidate to reveal an employer's confidential internal details. A thin public footprint is neutral: never frame it as suspicious in a question.
 
 Return JSON matching exactly:
 {

@@ -12,6 +12,7 @@ import {
   NAME_WITHHELD,
 } from "../src/lib/third-party-privacy";
 import { buildEvidenceBundle } from "../src/lib/compliance-audit";
+import { isOutOfScopeClaim, isUnlawfulInterviewQuestion } from "../src/lib/claim-scope";
 import type { AtomicClaim, ScanReport, ScanSummary, SkippedSource } from "../src/types/dossier";
 
 let pass = 0;
@@ -106,6 +107,7 @@ const skipped: SkippedSource[] = [
   { url: "https://www.linkedin.com/in/andrei-florin-bencsik", title: "Andrei-Florin Bencsik", reason: "AMBIGUOUS_NAMESAKE", detail: "Name-only match (< 2 independent signals)" },
   { url: "https://owl.purdue.edu/owl/job_search_writing/resumes_and_vitas/writing_the_cv.html", title: "Writing the Curriculum Vitae - Purdue OWL®", reason: "AMBIGUOUS_NAMESAKE", detail: "Name-only match (< 2 independent signals)" },
   { url: "https://www.theseus.fi/bitstream/handle/10024/904371/Kontula_Veera.pdf", title: "theseus.fi/bitstream/handle/10024/904371/Kontula_Veera.pdf", reason: "AMBIGUOUS_NAMESAKE", detail: "Name-only match (< 2 independent signals)" },
+  { url: "https://fi.linkedin.com/in/veera-kuvitelma-8a1b2c", title: "Veera Kuvitelma – Teacher – Tampere", reason: "AMBIGUOUS_NAMESAKE", detail: "Same name, but a teacher in Tampere; no Nokia signals." },
   { url: "https://example.com/gated", title: "Gated page", reason: "LOGIN_GATED", detail: "Page requires login; skipped with zero penalty." },
 ];
 
@@ -153,16 +155,16 @@ test("name lists collapse to [names withheld]", () => {
   assert.ok(!out.claims[0].interviewQuestions[0].question.includes("Roszyk"));
 });
 
-test("unrelated search results are dropped and counted", () => {
-  // Mia Palmgren, Fackler, Bencsik, Purdue OWL carry no part of the candidate's name.
-  assert.equal(out.summary.unrelatedResultsFiltered, 4);
+test("results without the candidate's full name are dropped and counted", () => {
+  // Kotisara, Palmgren, Kuvitelma Productions, Fackler, Bencsik, Purdue OWL, Kontula_Veera.pdf
+  assert.equal(out.summary.unrelatedResultsFiltered, 7);
   assert.ok(!out.skippedSources.some((s) => s.url.includes("purdue")));
 });
 
 test("real namesakes stay listed, redacted to the site name, no link text with names", () => {
   const namesakes = out.skippedSources.filter((s) => s.reason === "AMBIGUOUS_NAMESAKE");
-  assert.equal(namesakes.length, 3); // Kotisara, Kuvitelma Productions, Kontula_Veera.pdf
-  assert.equal(out.summary.namesakeSkippedCount, 3);
+  assert.equal(namesakes.length, 1); // the other Veera Kuvitelma (teacher)
+  assert.equal(out.summary.namesakeSkippedCount, 1);
   assert.ok(namesakes.every((s) => s.title.endsWith("possible namesake (name withheld)")));
   assert.ok(namesakes.some((s) => s.title.startsWith("fi.linkedin.com")));
   assert.ok(namesakes.every((s) => !/Veera|Kotisara/.test(s.detail)));
@@ -210,7 +212,80 @@ test("compliance bundle hashes namesake URLs, keeps evidence URLs", () => {
   const skippedEntries = entries.filter((e) => e.kind === "SKIPPED");
   assert.ok(skippedEntries.filter((e) => e.label === "AMBIGUOUS_NAMESAKE").every((e) => /^sha256:[0-9a-f]{64}$/.test(e.url)));
   assert.ok(skippedEntries.some((e) => e.label === "LOGIN_GATED" && e.url === "https://example.com/gated"));
-  assert.ok(!JSON.stringify(skippedEntries).includes("kotisara"));
+  assert.ok(!JSON.stringify(skippedEntries).includes("veera-kuvitelma-8a1b2c"));
+});
+
+// ── John Pork (meme LinkedIn profile, live scan 3.12) ─────────────────────────
+test("name phrase: meme pages kept, recipes and other names dropped", () => {
+  const jp = (title: string, url = "https://example.com/x"): SkippedSource => ({ url, title, reason: "AMBIGUOUS_NAMESAKE", detail: "Name-only match (< 2 independent signals)" });
+  const r = applyThirdPartyPrivacy(
+    { name: "John Pork", companyOrOrg: "Benihana" },
+    {
+      claims: [],
+      skippedSources: [
+        jp("Chef John's Best Pork Tenderloin Recipes"),
+        jp("Pork Chops with Apple Cider Glaze Recipe"),
+        jp("Anthony Bourdain's Pork Chop Sandwich | Food Wishes"),
+        jp("JOHHNY TRUJILLO", "https://www.linkedin.com/in/johhny-trujillo"),
+        jp("John Pork is Calling"),
+        jp("linkedin.com/in/john-pork-340428382", "https://www.linkedin.com/in/john-pork-340428382"),
+      ],
+      summary,
+    }
+  );
+  assert.equal(r.summary.unrelatedResultsFiltered, 4);
+  assert.equal(r.skippedSources.length, 2);
+});
+
+test("third party named in a question is scrubbed (Francesco Di Luisi)", () => {
+  const r = applyThirdPartyPrivacy(
+    { name: "John Pork", companyOrOrg: "Benihana" },
+    {
+      claims: [
+        {
+          ...claims[0],
+          summary: "Self-reported only.",
+          evidence: [],
+          interviewQuestions: [
+            {
+              claimId: "claim_3",
+              targetType: "CONTRADICTION_PROBE",
+              question: "Francesco Di Luisi, the creator of the John Pork IP, is based in Portugal. Any affiliation?",
+              whatToListenFor: "Mentions of Luisi.",
+            },
+          ],
+        },
+      ],
+      skippedSources: [
+        { url: "https://pt.linkedin.com/in/francesco-di-luisi", title: "Francesco Di Luisi – CEO @ JOHN PORK", reason: "AMBIGUOUS_NAMESAKE", detail: "IP creator, not the subject." },
+      ],
+      summary,
+    }
+  );
+  const q = r.claims[0].interviewQuestions[0];
+  assert.ok(!/Francesco|Luisi/.test(q.question + q.whatToListenFor), q.question);
+  assert.ok(q.question.includes("John Pork"));
+});
+
+test("claim scope: special-category, residence and 'profile exists' claims are out", () => {
+  assert.ok(isOutOfScopeClaim({ text: "John Pork is a rabies survivor.", category: "OTHER" }));
+  assert.ok(isOutOfScopeClaim({ text: "John Pork is based in the United States.", category: "OTHER" }));
+  assert.ok(isOutOfScopeClaim({ text: "John Pork has a LinkedIn profile at linkedin.com/in/john-pork-047a4933a.", category: "OTHER" }));
+  assert.ok(!isOutOfScopeClaim({ text: "John Pork works as a Hibachi Chef at Benihana starting January 2025.", category: "WORK" }));
+  assert.ok(!isOutOfScopeClaim({ text: "Cancer researcher at Karolinska Institutet since 2019.", category: "WORK" }));
+  assert.ok(!isOutOfScopeClaim({ text: "Winner of Junction 2025.", category: "AWARD" }));
+});
+
+test("interview questions: unlawful ones are caught, technical ones kept", () => {
+  const q = (question: string) => ({ question, whatToListenFor: "" });
+  assert.ok(isUnlawfulInterviewQuestion(q("Do you have an offer letter or pay stub you can share?")));
+  assert.ok(isUnlawfulInterviewQuestion(q("Can you provide a utility bill or state ID confirming your US residency?")));
+  assert.ok(isUnlawfulInterviewQuestion(q("Can you provide contact details for the treating physician or hospital?")));
+  assert.ok(isUnlawfulInterviewQuestion(q("Is there an internal alias, maiden name, or previous legal name HR would recognise?")));
+  assert.ok(isUnlawfulInterviewQuestion(q("Can you share a conference badge or payslip excerpt from before 2020?")));
+  assert.ok(!isUnlawfulInterviewQuestion(q("Walk through how you measured the p99 latency before and after the migration.")));
+  assert.ok(!isUnlawfulInterviewQuestion(q("How did you build the diagnostic pipeline for the base station?")));
+  assert.ok(!isUnlawfulInterviewQuestion(q("Which Benihana location do you work at, and what does a typical shift look like?")));
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
