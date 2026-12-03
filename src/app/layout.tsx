@@ -23,14 +23,12 @@ export const metadata: Metadata = {
 
 const NAV_LINKS: { href: string; label: string; className?: string }[] = [
   { href: "/", label: "Scanner" },
-  { href: "/individuals", label: "Individuals" },
   { href: "/companies", label: "Companies" },
   { href: "/#how-it-works", label: "How It Works", className: "hidden sm:inline-block" },
 ];
 
 const FOOTER_LINKS: { href: string; label: string }[] = [
   { href: "/", label: "Scanner" },
-  { href: "/individuals", label: "Individuals" },
   { href: "/companies", label: "Companies" },
 ];
 
