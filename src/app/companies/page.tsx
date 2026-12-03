@@ -128,16 +128,13 @@ export default function CompaniesPage() {
   return (
     <div className="max-w-5xl mx-auto px-5 py-10 space-y-10">
       {/* Hero */}
-      <section className="bg-forensic-grid rounded-xl border border-zinc-800/80 px-5 py-6 sm:px-6 space-y-3">
-        <p className="font-mono text-[11px] text-emerald-400/90">
-          For recruiting teams &amp; VCs
-        </p>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-50">
-          Candidate verification built for recruiting teams and VCs.
+      <section className="space-y-3 pt-2">
+        <h1 className="max-w-2xl text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-50">
+          Candidate verification for recruiting teams and VCs
         </h1>
-        <p className="text-sm text-zinc-400 max-w-2xl">
+        <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
           Each dossier costs roughly{" "}
-          <span className="font-mono text-zinc-200">~$0.19</span> in compute,
+          <span className="font-mono tabular-nums text-zinc-200">$0.19</span> in compute,
           so plans are simple Creem metered subscriptions with predictable
           overage. Every report is built for human oversight under EU AI Act
           Art. 14, and NDA / private work is treated as neutral — zero penalty,

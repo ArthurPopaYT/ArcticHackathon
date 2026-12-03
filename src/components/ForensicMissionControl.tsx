@@ -451,16 +451,16 @@ export default function ForensicMissionControl({
       {/* KPI tiles */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-800 rounded-md overflow-hidden border border-zinc-800">
         {[
-          { label: "Active Engines", value: `${engagedCount} / 14` },
-          { label: "Claims Parsed", value: claimsParsed !== null ? String(claimsParsed) : "—" },
-          { label: "Pages & Receipts", value: String(pagesAndReceipts) },
+          { label: "Active engines", value: `${engagedCount} / 14` },
+          { label: "Claims parsed", value: claimsParsed !== null ? String(claimsParsed) : "—" },
+          { label: "Pages and receipts", value: String(pagesAndReceipts) },
           {
-            label: "Signals Audited",
+            label: "Signals audited",
             value: verifyReached ? `${signalsAudited}+` : String(signalsAudited),
           },
         ].map((kpi) => (
           <div key={kpi.label} className="bg-[#0c0c0e] px-3 py-2.5 min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-zinc-600 truncate">
+            <p className="text-[11px] text-zinc-500 truncate">
               {kpi.label}
             </p>
             <p className="mt-0.5 font-mono text-base font-medium tabular-nums text-zinc-100">

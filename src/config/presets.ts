@@ -45,7 +45,7 @@ export const DEMO_PRESETS: DemoPreset[] = [
     id: "private-corporate",
     label: "Private Corporate Senior",
     description:
-      "Fictional senior engineer in closed-source enterprise work. Demonstrates PRIVATE_UNVERIFIABLE handling with no penalty and targeted technical & reference interview questions.",
+      "Fictional senior engineer whose work is closed-source. Private claims stay neutral, with no penalty, and come back as technical and reference interview questions.",
     name: "Veera Kuvitelma (fictional)",
     companyOrOrg: "Nokia",
     bioText:

@@ -533,7 +533,7 @@ export default function FullDossier({ report }: { report: ScanReport }) {
           <div className="flex flex-wrap items-center gap-2 no-print">
             {report.unlockPlan && (
               <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
-                {report.unlockPlan === "PRO" ? "Pro" : "One-Time Unlock"}
+                {report.unlockPlan === "PRO" ? "Pro" : "One-time purchase"}
               </span>
             )}
             <button
