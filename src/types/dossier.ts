@@ -53,7 +53,8 @@ export interface IdentityWarning {
     | "ONE_WAY_LINK"
     | "ACCOUNT_AGE_MISMATCH"
     | "DEGREE_INFLATION"
-    | "PAID_AUTHORITY_ONLY";
+    | "PAID_AUTHORITY_ONLY"
+    | "TIMELINE_INCONSISTENCY";
   severity: "HIGH" | "MEDIUM";
   title: string;
   detail: string;

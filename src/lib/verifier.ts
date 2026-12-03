@@ -32,6 +32,8 @@ import {
   type PackageCheck,
 } from "./registry-detectors";
 import { computeScanTelemetry } from "./telemetry";
+import { checkWaybackFirstCapture, toAnchorDates, type WaybackResult } from "./corporate-registries";
+import { auditTimelineConsistency } from "./timeline-engine";
 import { getFallbackReport } from "./demo-fallback";
 import { DEMO_PRESETS } from "@/config/presets";
 
@@ -202,6 +204,9 @@ export async function runVerificationPipeline(
       checkArxivAuthor(input.name, 5, 12000),
       packageCandidates.length > 0
         ? checkPackageRegistries(packageCandidates, input.handle || input.name)
+        : Promise.resolve(undefined),
+      registryDomain
+        ? checkWaybackFirstCapture(registryDomain, { claimedStartYear })
         : Promise.resolve(undefined),
     ]);
 
@@ -423,7 +428,15 @@ export async function runVerificationPipeline(
     }
 
     // ── Registry receipts: collect results ────────────────────────────────────
-    const [domainSettled, arxivSettled, packagesSettled] = await registryPromise;
+    const [domainSettled, arxivSettled, packagesSettled, waybackSettled] = await registryPromise;
+    const waybackResult: WaybackResult | undefined =
+      waybackSettled.status === "fulfilled" ? waybackSettled.value : undefined;
+    if (waybackResult && waybackResult.status === "FOUND" && waybackResult.firstCapture) {
+      emitAndLog(
+        "TIME_MACHINE",
+        `Wayback ${waybackResult.target}: first capture ${waybackResult.firstCapture.date.slice(0, 10)}`
+      );
+    }
     const domainResult: DomainRegistrationResult | undefined =
       domainSettled.status === "fulfilled" ? domainSettled.value : undefined;
     const arxivResult: ArxivAuthorResult | undefined =
@@ -513,6 +526,27 @@ export async function runVerificationPipeline(
       });
     }
 
+    // ── Deterministic timeline audit (tech release dates, registry anchors, C-suite overlap) ──
+    const timeline = auditTimelineConsistency(
+      plan.claims.map((c) => ({ id: c.id, text: c.text, claimedDate: c.claimedDate })),
+      toAnchorDates({ wayback: waybackResult ? [waybackResult] : [] })
+    );
+    emitAndLog(
+      "VERIFY",
+      timeline.findings.length > 0
+        ? `Timeline audit: ${timeline.counts.high} high / ${timeline.counts.medium} medium finding(s)`
+        : `Timeline audit: no inconsistencies in ${timeline.claimsChecked} claim(s)`,
+      timeline.summary
+    );
+    for (const f of timeline.findings) {
+      registryWarnings.push({
+        type: "TIMELINE_INCONSISTENCY",
+        severity: f.severity,
+        title: f.title,
+        detail: f.detail,
+      });
+    }
+
     // Merge deterministic skipped sources (deduplicate by url)
     const skippedByUrl = new Map<string, SkippedSource>();
     for (const s of dossier.skippedSources) skippedByUrl.set(s.url, s);
@@ -551,7 +585,7 @@ export async function runVerificationPipeline(
       claudeOutputTokens,
       durationMs: Date.now() - startedAt,
       sourcesChecked:
-        fetchedPages.length + (domainResult ? 1 : 0) + (arxivResult ? 1 : 0) + (packagesResult?.length ?? 0),
+        fetchedPages.length + (domainResult ? 1 : 0) + (waybackResult ? 1 : 0) + (arxivResult ? 1 : 0) + (packagesResult?.length ?? 0),
     });
 
     const finalReport = updateReport(reportId, {

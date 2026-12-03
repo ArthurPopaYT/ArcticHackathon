@@ -100,6 +100,7 @@ const WARNING_TYPE_LABEL: Record<IdentityWarning["type"], string> = {
   ACCOUNT_AGE_MISMATCH: "Account age mismatch",
   DEGREE_INFLATION: "Degree inflation",
   PAID_AUTHORITY_ONLY: "Paid authority only",
+  TIMELINE_INCONSISTENCY: "Timeline inconsistency",
 };
 
 /* ------------------------------------------------------------------ */
