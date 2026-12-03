@@ -49,6 +49,10 @@ import { getFallbackReport } from "./demo-fallback";
 import { applyThirdPartyPrivacy, containsNamePhrase, isPersonProfileUrl, urlWords } from "./third-party-privacy";
 import { isUnlawfulInterviewQuestion } from "./claim-scope";
 import { applyNamesakeGuard } from "./namesake-guard";
+
+const KNOWN_CATEGORIES = new Set<string>([
+  "WORK", "STARTUP", "EDUCATION", "OPEN_SOURCE", "PRESS", "AWARD", "OTHER",
+]);
 import { DEMO_PRESETS } from "@/config/presets";
 
 const SHARED_HOSTS = new Set([
@@ -701,6 +705,12 @@ export async function runVerificationPipeline(
     if (dossier.claims.length === 0 && dossier.summary.headline === "Evaluation failed") {
       throw new Error("EVALUATION_UNPARSEABLE: Claude dossier response could not be parsed (likely truncated).");
     }
+
+    // The evaluator sometimes invents a category (e.g. "PUBLICATION"); every
+    // label map in the UI is keyed by the 7 known ones, so store OTHER instead.
+    dossier.claims = dossier.claims.map((c) =>
+      KNOWN_CATEGORIES.has(c.category) ? c : { ...c, category: "OTHER" as const }
+    );
 
     // ── Deterministic registry / LinkedIn warnings ────────────────────────────
     const registryWarnings: IdentityWarning[] = [];

@@ -196,7 +196,7 @@ export interface RightToRespondEmail extends EmailDraft {
 }
 
 function clarificationFor(c: AtomicClaim): ClarificationItem | null {
-  const noun = CATEGORY_NOUN[c.category];
+  const noun = CATEGORY_NOUN[c.category] ?? CATEGORY_NOUN.OTHER;
   const contra = c.evidence.find((e) => e.tier === "TIER_3_CONTRADICTED");
   if (c.bucket === "CONTRADICTED") {
     if (c.timeMachineDiff?.mismatch) {

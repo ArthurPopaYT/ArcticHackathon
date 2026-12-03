@@ -181,7 +181,7 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <VerdictBadge bucket={claim.bucket} />
                   <span className="text-xs text-zinc-500">
-                    {categoryLabel[claim.category]}
+                    {categoryLabel[claim.category] ?? categoryLabel.OTHER}
                   </span>
                   {claim.claimedDate && (
                     <span className="text-xs text-zinc-600 font-mono">

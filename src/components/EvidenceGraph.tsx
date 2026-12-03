@@ -388,7 +388,7 @@ export default function EvidenceGraph(props: EvidenceGraphProps) {
                     {truncate(c.text, 38)}
                   </text>
                   <text x={x0 + 10} y={y + 11} fontSize="8.5" fill="#71717a" className="font-mono">
-                    {categoryLabel[c.category].toUpperCase()}
+                    {(categoryLabel[c.category] ?? categoryLabel.OTHER).toUpperCase()}
                     {c.claimedDate ? ` · ${truncate(c.claimedDate, 14)}` : ""}
                     {c.paidAuthorityFlag ? " · PAID" : ""}
                   </text>
