@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ScanInput } from "@/types/dossier";
 import { DEMO_PRESETS } from "@/config/presets";
 
@@ -9,10 +9,18 @@ interface ScanFormProps {
   isScanning: boolean;
 }
 
-const inputClass =
-  "w-full bg-[#111113] border border-zinc-700 rounded-md px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 focus:ring-1 focus:ring-zinc-400 transition-colors";
+const focusRing =
+  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400";
+
+const inputClass = `w-full bg-[#111113] border border-zinc-700 rounded-md px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:border-zinc-500 ${focusRing} transition-colors`;
+
+const presetBase = `px-3 py-1.5 text-xs rounded-md border transition-colors ${focusRing}`;
+const presetIdle =
+  "bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100";
+const presetActive = "border-zinc-400 bg-zinc-800 text-zinc-100";
 
 export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
+  const formRef = useRef<HTMLFormElement>(null);
   const [name, setName] = useState("");
   const [anchorUrl, setAnchorUrl] = useState("");
   const [handle, setHandle] = useState("");
@@ -22,6 +30,15 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
   const [isExtracting, setIsExtracting] = useState(false);
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [isMac, setIsMac] = useState(false);
+
+  const isBusy = isScanning || isExtracting;
+
+  useEffect(() => {
+    // Resolved after mount to avoid SSR hydration mismatch.
+    setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.userAgent));
+  }, []);
 
   function applyPreset(id: string) {
     const preset = DEMO_PRESETS.find((p) => p.id === id);
@@ -34,6 +51,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
     setAnchorError(false);
     setExtractError(null);
     setPageCount(null);
+    setActivePresetId(preset.id);
   }
 
   async function handlePdfChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -62,6 +80,8 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
       const pages: number = data.totalPages ?? data.pageCount ?? 0;
 
       setPageCount(pages);
+      setActivePresetId(null);
+      setAnchorError(false);
       setBioText((prev) =>
         prev ? `${prev.trimEnd()}\n\n${extracted}` : extracted
       );
@@ -96,53 +116,85 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
     });
   }
 
+  function handleKeyDown(e: React.KeyboardEvent<HTMLFormElement>) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      if (!isBusy && name.trim()) {
+        // requestSubmit runs native validation + handleSubmit (anchor check).
+        formRef.current?.requestSubmit();
+      }
+    }
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form
+      ref={formRef}
+      onSubmit={handleSubmit}
+      onKeyDown={handleKeyDown}
+      aria-busy={isBusy}
+      className="space-y-5"
+    >
       {/* Demo Preset Quick-fill */}
       <div>
         <p className="text-xs text-zinc-500 mb-2">Demo presets</p>
         <div className="flex flex-wrap gap-2">
-          {DEMO_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => applyPreset(preset.id)}
-              title={preset.description}
-              className="px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors"
-            >
-              {preset.label}
-            </button>
-          ))}
+          {DEMO_PRESETS.map((preset) => {
+            const active = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset.id)}
+                title={preset.description}
+                aria-pressed={active}
+                className={`${presetBase} ${active ? presetActive : presetIdle}`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Row 1: Full Name + Company or University */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-zinc-400">
+        <div className="space-y-1.5 min-w-0">
+          <label
+            htmlFor="scan-name"
+            className="block text-xs font-medium text-zinc-400"
+          >
             Full Name{" "}
             <span className="font-normal text-zinc-600">(required)</span>
           </label>
           <input
+            id="scan-name"
             type="text"
             required
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              setActivePresetId(null);
+            }}
             placeholder="e.g. Mitchell Hashimoto"
             className={inputClass}
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-zinc-400">
+        <div className="space-y-1.5 min-w-0">
+          <label
+            htmlFor="scan-company"
+            className="block text-xs font-medium text-zinc-400"
+          >
             Company or University
           </label>
           <input
+            id="scan-company"
             type="text"
             value={companyOrOrg}
             onChange={(e) => {
               setCompanyOrOrg(e.target.value);
               setAnchorError(false);
+              setActivePresetId(null);
             }}
             placeholder="e.g. HashiCorp, MIT"
             className={inputClass}
@@ -152,32 +204,42 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
       {/* Row 2: Profile URL + Handle */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-zinc-400">
+        <div className="space-y-1.5 min-w-0">
+          <label
+            htmlFor="scan-url"
+            className="block text-xs font-medium text-zinc-400"
+          >
             Profile URL
           </label>
           <input
+            id="scan-url"
             type="url"
             value={anchorUrl}
             onChange={(e) => {
               setAnchorUrl(e.target.value);
               setAnchorError(false);
+              setActivePresetId(null);
             }}
             placeholder="https://github.com/username or website"
             className={inputClass}
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-zinc-400">
+        <div className="space-y-1.5 min-w-0">
+          <label
+            htmlFor="scan-handle"
+            className="block text-xs font-medium text-zinc-400"
+          >
             Handle
           </label>
           <input
+            id="scan-handle"
             type="text"
             value={handle}
             onChange={(e) => {
               setHandle(e.target.value);
               setAnchorError(false);
+              setActivePresetId(null);
             }}
             placeholder="@username or GitHub handle"
             className={inputClass}
@@ -191,7 +253,7 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
           disabled.
         </p>
         {anchorError && (
-          <p className="text-xs text-rose-400">
+          <p role="alert" className="text-xs text-rose-400">
             Provide a Profile URL, Handle, Company, or pasted Bio to anchor the
             search.
           </p>
@@ -200,12 +262,20 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
       {/* Bio / Resume Text */}
       <div className="space-y-1.5">
-        <label className="block text-xs font-medium text-zinc-400">
+        <label
+          htmlFor="scan-bio"
+          className="block text-xs font-medium text-zinc-400"
+        >
           Bio / Resume / LinkedIn Text
         </label>
         <textarea
+          id="scan-bio"
           value={bioText}
-          onChange={(e) => setBioText(e.target.value)}
+          onChange={(e) => {
+            setBioText(e.target.value);
+            setAnchorError(false);
+            setActivePresetId(null);
+          }}
           rows={5}
           placeholder="Paste bio, resume text, or LinkedIn summary here..."
           className={`${inputClass} resize-y`}
@@ -214,13 +284,16 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
 
       {/* PDF Upload */}
       <div className="space-y-2">
-        <label className="block text-xs font-medium text-zinc-400">
+        <p className="block text-xs font-medium text-zinc-400">
           Upload LinkedIn / Resume PDF
-        </label>
-        <div className="flex items-center gap-3 flex-wrap">
+        </p>
+        {/* Fixed min-height + fixed-width trigger: zero layout shift while extracting */}
+        <div className="flex items-center gap-3 flex-wrap min-h-[30px]">
           <label
-            className={`cursor-pointer px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 transition-colors ${
-              isExtracting ? "opacity-50 cursor-not-allowed" : ""
+            className={`inline-flex justify-center min-w-[6.5rem] px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 transition-colors focus-within:ring-1 focus-within:ring-zinc-400 ${
+              isBusy
+                ? "opacity-50 cursor-not-allowed"
+                : "cursor-pointer hover:bg-zinc-800"
             }`}
           >
             {isExtracting ? "Extracting…" : "Choose PDF"}
@@ -228,36 +301,46 @@ export default function ScanForm({ onSubmit, isScanning }: ScanFormProps) {
               type="file"
               accept=".pdf"
               onChange={handlePdfChange}
-              disabled={isExtracting || isScanning}
+              disabled={isBusy}
               className="sr-only"
             />
           </label>
 
-          {isExtracting && (
-            <span className="text-xs text-zinc-500 animate-pulse">
-              Reading PDF…
-            </span>
-          )}
+          <span aria-live="polite" className="text-xs min-w-0">
+            {isExtracting && (
+              <span className="text-zinc-500 motion-safe:animate-pulse">
+                Reading PDF…
+              </span>
+            )}
 
-          {pageCount !== null && !isExtracting && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
-              {pageCount} {pageCount === 1 ? "page" : "pages"} extracted
-            </span>
-          )}
+            {pageCount !== null && !isExtracting && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
+                {pageCount} {pageCount === 1 ? "page" : "pages"} extracted
+              </span>
+            )}
 
-          {extractError && !isExtracting && (
-            <span className="text-xs text-rose-400">{extractError}</span>
-          )}
+            {extractError && !isExtracting && (
+              <span className="text-rose-400 break-words">{extractError}</span>
+            )}
+          </span>
         </div>
       </div>
 
       {/* Submit */}
       <button
         type="submit"
-        disabled={isScanning || isExtracting}
-        className="w-full px-5 py-2.5 rounded-md bg-zinc-100 text-zinc-950 font-medium text-sm hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        disabled={isBusy}
+        aria-busy={isBusy}
+        aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}
+        className={`w-full inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-md bg-zinc-100 text-zinc-950 font-medium text-sm hover:bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111113]`}
       >
-        {isScanning ? "Scanning…" : "Run Proof-of-Work Scan"}
+        <span>{isScanning ? "Scanning…" : "Run Proof-of-Work Scan"}</span>
+        <kbd
+          aria-hidden="true"
+          className="hidden sm:inline font-mono text-[11px] font-normal text-zinc-500"
+        >
+          {isMac ? "⌘↵" : "Ctrl+↵"}
+        </kbd>
       </button>
     </form>
   );

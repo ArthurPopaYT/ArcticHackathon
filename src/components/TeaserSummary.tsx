@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { TeaserReport, ClaimCategory } from "@/types/dossier";
 import { VerdictBadge, FlagBadge } from "@/components/EvidenceBadge";
@@ -25,7 +26,7 @@ function MetricCell({
   sublabel?: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-0.5 py-4 px-2">
+    <div className="flex flex-col items-center gap-0.5 py-4 px-2 min-w-0 bg-[#111113]">
       <span className="text-2xl font-semibold text-zinc-100 tabular-nums">
         {value}
       </span>
@@ -43,27 +44,60 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
   const { summary, claimPreviews, skippedCounts } = report;
   const paidOrTimelineFlags =
     summary.paidAuthorityCount + summary.timelineMismatchCount;
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  function handleCopyShareLink() {
+    const url = `${window.location.origin}/report/${report.id}`;
+    navigator.clipboard
+      .writeText(url)
+      .then(() => {
+        setLinkCopied(true);
+        if (copyTimer.current) clearTimeout(copyTimer.current);
+        copyTimer.current = setTimeout(() => setLinkCopied(false), 2000);
+      })
+      .catch(() => {
+        // Clipboard unavailable (insecure context / denied) — fail silently.
+      });
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Header */}
-      <div>
-        <h1 className="text-xl font-semibold text-zinc-100">
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold text-zinc-100 break-words">
           {summary.headline}
         </h1>
         <p className="mt-1.5 text-sm text-[#A1A1AA] leading-relaxed">
           {summary.overallNote}
         </p>
-        <Link
-          href={`/report/${report.id}`}
-          className="mt-2 inline-block text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors"
-        >
-          Shareable report link →
-        </Link>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Link
+            href={`/report/${report.id}`}
+            className="inline-block text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-2 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+          >
+            Shareable report link →
+          </Link>
+          <button
+            type="button"
+            onClick={handleCopyShareLink}
+            className="no-print px-2.5 py-1 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+          >
+            <span aria-live="polite">
+              {linkCopied ? "Link copied" : "Copy Share Link"}
+            </span>
+          </button>
+        </div>
       </div>
 
-      {/* 4-column metric strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-zinc-800 rounded-lg border border-zinc-800 bg-[#111113]">
+      {/* 4-column metric strip — gap-px over zinc-800 yields uniform 1px hairlines */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-zinc-800 rounded-lg overflow-hidden border border-zinc-800">
         <MetricCell value={summary.verifiedCount} label="Verified" />
         <MetricCell
           value={summary.privateUnverifiableCount}
@@ -128,7 +162,7 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
                   )}
                 </div>
 
-                <p className="text-sm text-zinc-200 leading-relaxed">
+                <p className="text-sm text-zinc-200 leading-relaxed break-words">
                   {claim.text}
                 </p>
 
@@ -191,13 +225,13 @@ export default function TeaserSummary({ report }: { report: TeaserReport }) {
         <div className="flex flex-col sm:flex-row gap-3 pt-1">
           <a
             href={`/api/checkout?plan=unlock&reportId=${report.id}`}
-            className="flex-1 text-center px-4 py-2.5 rounded-md bg-zinc-100 text-zinc-950 text-sm font-medium hover:bg-white transition-colors"
+            className="flex-1 text-center px-4 py-2.5 rounded-md bg-zinc-100 text-zinc-950 text-sm font-medium hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#111113]"
           >
             {BRAND.unlockProductName} — {BRAND.unlockPriceLabel}
           </a>
           <a
             href={`/api/checkout?plan=pro&reportId=${report.id}`}
-            className="flex-1 text-center px-4 py-2.5 rounded-md bg-transparent text-zinc-300 text-sm font-medium border border-zinc-700 hover:border-zinc-500 hover:text-zinc-100 transition-colors"
+            className="flex-1 text-center px-4 py-2.5 rounded-md bg-transparent text-zinc-300 text-sm font-medium border border-zinc-700 hover:border-zinc-500 hover:text-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
           >
             {BRAND.proProductName} — {BRAND.proPriceLabel}
           </a>

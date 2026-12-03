@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ScanReport, ClaimCategory } from "@/types/dossier";
 import { exportDossierToMarkdown } from "@/lib/export-dossier";
 import {
@@ -25,6 +25,8 @@ const targetTypeLabel: Record<string, string> = {
   CONTRADICTION_PROBE: "Contradiction Probe",
 };
 
+const toolbarButton =
+  "px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400";
 
 function MetricCell({
   value,
@@ -36,7 +38,7 @@ function MetricCell({
   sublabel?: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-0.5 py-4 px-2">
+    <div className="flex flex-col items-center gap-0.5 py-4 px-2 min-w-0 bg-[#111113]">
       <span className="text-2xl font-semibold text-zinc-100 tabular-nums">
         {value}
       </span>
@@ -52,9 +54,31 @@ function MetricCell({
 
 export default function FullDossier({ report }: { report: ScanReport }) {
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const linkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { summary, claims, skippedSources, identityWarnings } = report;
   const paidOrTimelineFlags =
     summary.paidAuthorityCount + summary.timelineMismatchCount;
+
+  useEffect(() => {
+    return () => {
+      if (linkTimer.current) clearTimeout(linkTimer.current);
+    };
+  }, []);
+
+  function handleCopyShareLink() {
+    const url = `${window.location.origin}/report/${report.id}`;
+    navigator.clipboard
+      .writeText(url)
+      .then(() => {
+        setLinkCopied(true);
+        if (linkTimer.current) clearTimeout(linkTimer.current);
+        linkTimer.current = setTimeout(() => setLinkCopied(false), 2000);
+      })
+      .catch(() => {
+        // Clipboard unavailable (insecure context / denied) — fail silently.
+      });
+  }
 
   function handleCopyMarkdown() {
     const md = exportDossierToMarkdown(report);
@@ -76,34 +100,48 @@ export default function FullDossier({ report }: { report: ScanReport }) {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 min-w-0">
       {/* Top bar */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="text-xl font-semibold text-zinc-100">
+          <h1 className="text-xl font-semibold text-zinc-100 min-w-0 break-words">
             {summary.headline}
           </h1>
-          <div className="flex items-center gap-2 no-print">
+          <div className="flex flex-wrap items-center gap-2 no-print">
             {report.unlockPlan && (
               <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
                 {report.unlockPlan === "PRO" ? "Pro" : "One-Time Unlock"}
               </span>
             )}
             <button
-              onClick={handleCopyMarkdown}
-              className="px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors"
+              type="button"
+              onClick={handleCopyShareLink}
+              className={toolbarButton}
             >
-              {copied ? "Copied" : "Copy Markdown"}
+              <span aria-live="polite">
+                {linkCopied ? "Link copied" : "Copy Share Link"}
+              </span>
             </button>
             <button
+              type="button"
+              onClick={handleCopyMarkdown}
+              className={toolbarButton}
+            >
+              <span aria-live="polite">
+                {copied ? "Copied" : "Copy Markdown"}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={handleExportMd}
-              className="px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors"
+              className={toolbarButton}
             >
               Export .md
             </button>
             <button
+              type="button"
               onClick={() => window.print()}
-              className="px-3 py-1.5 text-xs rounded-md bg-zinc-900 text-zinc-300 border border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 transition-colors"
+              className={toolbarButton}
             >
               Print / Save PDF
             </button>
@@ -114,8 +152,8 @@ export default function FullDossier({ report }: { report: ScanReport }) {
         </p>
       </div>
 
-      {/* Metric strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-zinc-800 rounded-lg border border-zinc-800 bg-[#111113]">
+      {/* Metric strip — gap-px over zinc-800 yields uniform 1px hairlines */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-zinc-800 rounded-lg overflow-hidden border border-zinc-800">
         <MetricCell value={summary.verifiedCount} label="Verified" />
         <MetricCell
           value={summary.privateUnverifiableCount}
@@ -318,7 +356,7 @@ export default function FullDossier({ report }: { report: ScanReport }) {
 
               {/* BS-Detector Interview Questions */}
               {claim.interviewQuestions.length > 0 && (
-                <div className="p-4 space-y-3">
+                <div className="p-5 space-y-3">
                   <p className="text-xs font-medium text-zinc-400">
                     BS-Detector Interview Questions
                   </p>

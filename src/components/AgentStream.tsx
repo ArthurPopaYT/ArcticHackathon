@@ -31,7 +31,13 @@ export default function AgentStream({ events, isRunning }: AgentStreamProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    bottomRef.current?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "nearest",
+    });
   }, [events]);
 
   if (events.length === 0 && !isRunning) return null;
@@ -59,7 +65,21 @@ export default function AgentStream({ events, isRunning }: AgentStreamProps) {
       </div>
 
       {/* Event feed */}
-      <div className="max-h-72 overflow-y-auto px-4 py-3 space-y-2">
+      <div
+        className="max-h-72 overflow-y-auto px-4 py-3 space-y-2"
+        aria-live="polite"
+        aria-busy={isRunning}
+      >
+        {isRunning && events.length === 0 && (
+          <div className="flex gap-3 items-start min-w-0">
+            <span className="font-mono text-[10px] text-zinc-700 mt-px shrink-0 w-[52px] tabular-nums">
+              --:--:--
+            </span>
+            <span className="text-xs text-zinc-500 leading-snug motion-safe:animate-pulse">
+              Initializing verification pipeline…
+            </span>
+          </div>
+        )}
         {events.map((ev) => (
           <div key={ev.id} className="flex gap-3 items-start min-w-0">
             {/* Timestamp */}
@@ -70,7 +90,7 @@ export default function AgentStream({ events, isRunning }: AgentStreamProps) {
             {/* Content */}
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2 flex-wrap">
-                <span className="font-mono text-[10px] font-medium text-zinc-500 uppercase tracking-wider shrink-0">
+                <span className="font-mono text-[11px] font-medium text-zinc-400 shrink-0">
                   {stageLabel[ev.stage] ?? ev.stage}
                 </span>
                 <span className="text-xs text-zinc-300 leading-snug">

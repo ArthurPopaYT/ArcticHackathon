@@ -6,7 +6,7 @@
 
 ## Command Format
 ```powershell
-claude -p "<clear, scoped task description with target file paths>" --permission-mode acceptEdits --allowedTools "Read,Edit,Bash(git status *),Bash(git diff *)" --max-turns 15 --output-format json
+claude -p "<clear, scoped task description with target file paths>" --model opus --permission-mode acceptEdits --allowedTools "Read,Edit,Bash(git status *),Bash(git diff *)" --max-turns 15 --output-format json
 ```
 
 ## Test Scope
