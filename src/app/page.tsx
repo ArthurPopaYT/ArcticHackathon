@@ -214,12 +214,8 @@ export default function HomePage() {
           No witch hunts. No black-box judgments. Just receipts.
         </p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
-          <Link
-            href="/individuals"
-            className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 hover:text-zinc-100 hover:decoration-zinc-400 transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
-          >
-            Individuals
-          </Link>
+          {/* Individuals buy on this page, so this is a label, not a link */}
+          <span className="text-zinc-300">Individuals</span>
           <span className="font-mono tabular-nums">{BRAND.unlockPriceLabel} per report</span>
           <span aria-hidden="true" className="px-1 text-zinc-700">|</span>
           <Link
