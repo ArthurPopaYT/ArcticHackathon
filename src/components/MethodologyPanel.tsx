@@ -27,28 +27,6 @@ const rows: { title: string; body: React.ReactNode }[] = [
       </>
     ),
   },
-  {
-    title: "Tier 1 / 2 / 3 Source Independence",
-    body: (
-      <>
-        Separates independent third-party records (Tier 1) from self-published
-        or paid PR wires/advertorials (Tier 2) and active timeline or
-        credential contradictions (Tier 3).
-      </>
-    ),
-  },
-  {
-    title: "EU AI Act Art. 14 Human-in-the-Loop Design",
-    body: (
-      <>
-        Built for human oversight under EU AI Act Art. 14: no opaque
-        &ldquo;LARP score&rdquo;, no biometric face recognition, no authwall
-        scraping. Every finding links to an auditable public receipt or a
-        neutral interview question, and the final decision stays with a human
-        reviewer.
-      </>
-    ),
-  },
 ];
 
 export default function MethodologyPanel() {
@@ -64,7 +42,7 @@ export default function MethodologyPanel() {
         className="w-full flex items-center justify-between gap-3 px-5 sm:px-6 py-4 text-left rounded-2xl focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
       >
         <span className="text-sm font-medium text-zinc-200">
-          How scoring works
+          Scoring details
         </span>
         <ChevronDown
           aria-hidden="true"

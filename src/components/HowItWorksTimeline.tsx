@@ -10,6 +10,8 @@ export interface HowItWorksStep {
 interface HowItWorksTimelineProps {
   brandName: string;
   steps: HowItWorksStep[];
+  /** Shown under the steps, e.g. the scoring details. */
+  footer?: React.ReactNode;
 }
 
 // useLayoutEffect on the client (so hidden steps never flash before they
@@ -27,6 +29,7 @@ const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 export default function HowItWorksTimeline({
   brandName,
   steps,
+  footer,
 }: HowItWorksTimelineProps) {
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const circleRefs = useRef<(HTMLSpanElement | null)[]>([]);
@@ -233,6 +236,7 @@ export default function HowItWorksTimeline({
             );
           })}
         </ol>
+        {footer && <div className="lg:col-start-2">{footer}</div>}
       </div>
     </section>
   );

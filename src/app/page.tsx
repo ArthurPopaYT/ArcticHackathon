@@ -237,9 +237,6 @@ export default function HomePage() {
         <ScanForm onSubmit={handleScan} isScanning={isScanning} />
       </div>
 
-      {/* Methodology */}
-      <MethodologyPanel />
-
       {/* Error state */}
       {scanError && (
         <div className="rounded-xl border border-rose-800/40 bg-rose-950/20 px-4 py-3">
@@ -303,7 +300,11 @@ export default function HomePage() {
       )}
 
       {/* How it works — kept below results so a live scan is never pushed down */}
-      <HowItWorksTimeline brandName={BRAND.name} steps={HOW_IT_WORKS_STEPS} />
+      <HowItWorksTimeline
+        brandName={BRAND.name}
+        steps={HOW_IT_WORKS_STEPS}
+        footer={<MethodologyPanel />}
+      />
     </div>
   );
 }
